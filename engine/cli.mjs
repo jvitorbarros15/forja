@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ConfigError, DEFAULTS, loadConfig, loadProjectConfig } from './config.mjs';
+import { ConfigError, DEFAULTS, loadConfig, loadProjectConfig, mainDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { IS_WIN, alive, killOne, killTree } from './platform.mjs';
 import { renderAgent, roles } from './registry.mjs';
@@ -54,6 +54,11 @@ const defaultBranchOf = (project, repo, tryGh) => {
   let b = ''; try { b = git(project, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').trim().replace(/^origin\//, ''); } catch {}
   if (!BRANCH.test(b) && repo) b = tryGh('repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name').trim();
   return BRANCH.test(b) ? b : null;
+};
+const notSetUp = project => !existsSync(`${project}/.forja/config.json`) && !existsSync(`${mainDirOf(project)}/.forja/config.json`);
+const setupHint = (project, o, L) => {
+  const gh = o.gh ?? realGh;
+  return L('cli.notSetUp', { branch: defaultBranchOf(project, repoOf(project), (...a) => { try { return gh(...a); } catch { return ''; } }) ?? 'main' });
 };
 const scopesOf = text => (text.match(/Token scopes:\s*(.+)/)?.[1] ?? '').split(',').map(s => s.replace(/['"\s]/g, '')).filter(s => s && s !== 'none');
 
@@ -260,7 +265,8 @@ async function doctor(project, o, L, out) {
   }
 
   let cfg = null;
-  try {
+  if (notSetUp(project)) add('FAIL', setupHint(project, o, L));
+  else try {
     cfg = loadProjectConfig(project, { fallback: true });
     add('ok', L('cli.doctor.config'));
     if (existsSync(cfg.paths.main) && !existsSync(`${cfg.paths.main}/.forja/config.json`)) add('warn', L('config.notMerged', { dir: cfg.paths.main }));
@@ -311,6 +317,7 @@ export async function run(argv, o = {}) {
   if (cmd === 'init') return init(project, args, o, L, out);
   if (cmd === 'doctor') return doctor(project, o, L, out);
   if (!['start', 'stop', 'status'].includes(cmd)) { out.err(L('cli.usage')); return 2; }
+  if (notSetUp(project)) { out.err(setupHint(project, o, L)); return 1; }
   let cfg;
   try { cfg = loadProjectConfig(project, { fallback: true }); } catch (e) { out.err(`${L('cli.doctor.configBad')}\n${e instanceof ConfigError ? e.errors.join('\n') : first(e)}`); return 1; }
   if (cmd === 'start') return start(cfg, o, L, out);

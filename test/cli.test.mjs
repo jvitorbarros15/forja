@@ -291,6 +291,38 @@ test('stop leaves a pid alone when its identity does not match', async () => {
   } finally { process.kill(c.pid); }
 });
 
+test('start, status, stop and doctor say Forja is not set up when no config exists anywhere', async () => {
+  const { root, project } = mkProject(null), launched = [];
+  try {
+    for (const cmd of ['start', 'status', 'stop']) {
+      const H = harness();
+      H.o.launch = (ctx, argv) => { launched.push(argv); return spawnDetached(process.execPath, idle, { cwd: project }); };
+      assert.equal(await run([cmd, '--project', project], H.o), 1, cmd);
+      assert.equal(H.errs.length, 1, cmd);
+      assert.equal(H.errs[0], 'Forja is not set up in this repo yet. Run /forja:setup, then commit and merge .forja/config.json to main.');
+      assert.doesNotMatch(H.text(), /must be|not valid/);
+    }
+    assert.equal(launched.length, 0);
+    const H = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+    H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    assert.equal(await run(['doctor', '--project', project], H.o), 1);
+    assert.match(H.text(), /\[FAIL\] Forja is not set up in this repo yet/);
+    assert.doesNotMatch(H.text(), /must be|not valid/);
+  } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
+});
+
+test('the not-set-up message names the repo default branch', async () => {
+  const { root, project } = mkRepo(), H = harness();
+  g(project, 'branch', '-m', 'trunk');
+  g(project, 'push', '-q', '-u', 'origin', 'trunk');
+  g(project, 'remote', 'set-head', 'origin', 'trunk');
+  rmSync(`${project}/.forja`, { recursive: true, force: true });
+  try {
+    assert.equal(await run(['status', '--project', project], H.o), 1);
+    assert.match(H.errs[0], /merge \.forja\/config\.json to trunk\.$/);
+  } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
+});
+
 test('unknown command prints usage', async () => {
   const H = harness();
   assert.equal(await run(['nope', '--project', REPO], H.o), 2);
