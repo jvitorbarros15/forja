@@ -59,6 +59,9 @@ test('impeccable is bundled with its Apache license and listed in THIRD_PARTY.md
   assert.match(read('skills/impeccable/SKILL.md'), /^---\r?\nname: impeccable\r?\n[\s\S]*?version: 4\.8\.0/);
   for (const f of ['critique', 'audit']) assert.ok(existsSync(join(root, `skills/impeccable/reference/${f}.md`)), f);
   assert.match(read('THIRD_PARTY.md'), /\| impeccable \|[^\n]*Apache-2\.0[^\n]*github\.com\/pbakaus\/impeccable/);
+  assert.match(read('THIRD_PARTY.md'), /ui-ux-pro-max[^\n]*MIT[^\n]*Copyright \(c\) 2024 Next Level Builder[^\n]*github\.com\/nextlevelbuilder\/ui-ux-pro-max-skill/);
+  assert.match(read('THIRD_PARTY.md'), /adapted from/);
+  assert.ok(!existsSync(join(root, 'skills/ui-ux-pro-max')));
 });
 
 test('every review agent and prompt limits later rounds to the previous findings and their regressions', () => {

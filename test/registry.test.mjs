@@ -325,3 +325,11 @@ test('skillFiles resolve only inside the plugin skills folder and need a real se
   assert.throws(() => render('x/missing.md'), /missing/);
   assert.throws(() => render('x/a.md#Nope'), /no such section/);
 });
+
+test('the UI reviewer carries the critical UX checklist', () => {
+  const cfg = realPlugin(mkCfg());
+  const { body } = renderAgent(cfg, roles(cfg)['review-ui'], tmp());
+  assert.ok(body.includes('Critical UX checks (adapted from ui-ux-pro-max)'));
+  for (const rule of ['4.5:1', '44px', '8px between', 'focus ring', '390px', '16px on mobile', 'One clear primary action', 'no emoji as icons', 'Error text next to the field', 'Disabled controls', 'Dark mode']) assert.ok(body.includes(rule), rule);
+  assert.ok(body.length < 28000, `UI review prompt is ${body.length} chars`);
+});
