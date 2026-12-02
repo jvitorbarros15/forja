@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 - 2026-12-02
+
+### Added
+
+- Stop and remove: a dashboard button (card and drawer, with an inline confirm) for any job that is not merged or live, such as one stuck in Needs you. It kills the job's running agents and commands, closes its PR with the branch, removes the `forja` label and every `forja:*` label, removes the worktree and moves the job to a final `dropped` stage shown as Removed under Done. The issue stays open, and adding the intake label again starts a fresh job.
+
 ## 0.1.5 - 2026-12-02
 
 ### Fixed

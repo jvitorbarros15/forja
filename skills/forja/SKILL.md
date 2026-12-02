@@ -5,7 +5,7 @@ description: How to use and customize Forja, the issue-to-PR software factory. U
 
 # Forja
 
-Forja turns a labeled GitHub issue into a spec, a build in its own worktree, reviews by a different model than the builder, an owner approval, a PR and a merge. The owner works from a local dashboard and PR comments (`/approve`, `/redo`).
+Forja turns a labeled GitHub issue into a spec, a build in its own worktree, reviews by a different model than the builder, an owner approval, a PR and a merge. The owner works from a local dashboard and PR comments (`/approve`, `/redo`). On the dashboard, Stop and remove stops an open job, closes its PR, strips the `forja` and `forja:*` labels and keeps the issue open; labeling it again starts a fresh job.
 
 The engine never touches the user's working copy. It works in `<worktreeRoot>/forja-main` and `<worktreeRoot>/forja-<issue>`. The config has two sources, set by `configSource`. `"local"` (the default `/forja:setup` writes) reads `<project>/.forja/config.json` and the agent and prompt overrides under `<project>/.forja/` in place; nothing is committed and `/.forja/` is in the repo's `.git/info/exclude`. `"repo"` loads config and overrides from `forja-main`, so only merged changes apply; once `forja-main` exists, a missing `.forja/config.json` there is an error ("commit it and merge it to the default branch"), and only `/forja:setup`, `/forja:doctor`, `/forja:status` and `/forja:stop` read the checkout's file. A config file without `configSource` that exists only in `forja-main` is a repo config. Edit `.forja/config.json`, and for a repo config merge it to main; then run `/forja:doctor`, which prints the active source.
 
