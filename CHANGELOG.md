@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.1 - 2026-12-02
+
+### Fixed
+
+- Clearer message when Forja is not set up in a repo yet, instead of configuration validation errors. `doctor` fails with the same hint.
+- `doctor` no longer warns about goldfish on Claude-only setups.
+
+### Changed
+
+- The dashboard uses the new logo mark.
+
+### Docs
+
+- Install steps for a terminal, with a note for the VS Code extension where `/plugin` is not available.
+
 ## 0.1.0 - 2026-11-27
 
 ### Added
