@@ -1,12 +1,45 @@
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, openSync, symlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, openSync, symlinkSync } from 'node:fs';
 import { uptime } from 'node:os';
-import { basename } from 'node:path';
+import { basename, win32 } from 'node:path';
 
 export const IS_WIN = process.platform === 'win32';
+
+// Windows starts a bare program name from the working directory before PATH, and Forja's processes run with the project
+// folder (a checked-out branch) as their working directory. So a bare name is resolved once to an absolute path, from PATH
+// entries that are absolute and outside the working directory (tasklist, taskkill and powershell from System32 first).
+export function safePathDirs({ env = process.env, cwd = process.cwd() } = {}) {
+  const here = win32.resolve(cwd).toLowerCase(), atRoot = win32.parse(here).root === here;
+  return (env.PATH ?? env.Path ?? '').split(';').map(d => d.trim().replace(/^"|"$/g, '')).filter(d => {
+    if (!d || !win32.isAbsolute(d)) return false;
+    const dir = win32.resolve(d).toLowerCase(), rel = win32.relative(here, dir);
+    const inside = rel !== '' && !win32.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..\\');
+    return dir !== here && (atRoot || !inside);
+  });
+}
+
+const SYSTEM_DIRS = { tasklist: ['System32'], taskkill: ['System32'], powershell: ['System32', 'WindowsPowerShell', 'v1.0'] };
+export function findExe(name, o = {}) {
+  if (/[\\/]/.test(name)) return name;
+  const env = o.env ?? process.env, exists = o.exists ?? existsSync, sys = SYSTEM_DIRS[name.toLowerCase()];
+  const dirs = [...(sys ? [win32.join(env.SystemRoot ?? env.SYSTEMROOT ?? 'C:\\Windows', ...sys)] : []), ...safePathDirs(o)];
+  for (const d of dirs) {
+    const f = win32.join(d, /\.\w+$/.test(name) ? name : `${name}.exe`);
+    if (exists(f)) return f;
+  }
+  throw Object.assign(new Error(`${name} not found on PATH`), { code: 'ENOENT' });
+}
+
+const exes = new Map();
+export function exe(name) {
+  if (!IS_WIN) return name;
+  if (!exes.has(name)) exes.set(name, findExe(name));
+  return exes.get(name);
+}
+
 const BOOT = Date.now() - uptime() * 1e3, PROBE_TIMEOUT = 5e3;
-const run = (cmd, a) => execFileSync(cmd, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-export const runAsync = (cmd, a, timeout = PROBE_TIMEOUT) => new Promise((ok, no) => execFile(cmd, a, { encoding: 'utf8', windowsHide: true, timeout, killSignal: 'SIGKILL' }, (e, out) => (e ? no(e) : ok(out))));
+const run = (cmd, a) => execFileSync(exe(cmd), a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+export const runAsync = (cmd, a, timeout = PROBE_TIMEOUT) => new Promise((ok, no) => execFile(exe(cmd), a, { encoding: 'utf8', windowsHide: true, timeout, killSignal: 'SIGKILL' }, (e, out) => (e ? no(e) : ok(out))));
 // "node" also means whatever this node binary is called: a versioned or symlinked install shows up under that name.
 const namesOf = image => {
   const n = image?.replace(/\.exe$/i, '').toLowerCase();
@@ -60,7 +93,7 @@ export function killTree(pid) {
   pid = Number(pid);
   if (!(pid > 1)) return;
   try {
-    if (IS_WIN) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    if (IS_WIN) spawnSync(exe('taskkill'), ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     else try { process.kill(-pid, 'SIGKILL'); } catch { process.kill(pid, 'SIGKILL'); }
   } catch {}
 }
@@ -70,7 +103,7 @@ export function killOne(pid) {
   pid = Number(pid);
   if (!(pid > 1)) return;
   try {
-    if (IS_WIN) spawnSync('taskkill', ['/pid', String(pid), '/F'], { stdio: 'ignore', windowsHide: true });
+    if (IS_WIN) spawnSync(exe('taskkill'), ['/pid', String(pid), '/F'], { stdio: 'ignore', windowsHide: true });
     else process.kill(pid, 'SIGKILL');
   } catch {}
 }
@@ -93,9 +126,9 @@ export function notify(text, { desktop, logFile } = {}) {
   if (!desktop) return;
   let c;
   if (IS_WIN) {
-    toast ??= spawnSync('powershell', ['-NoProfile', '-Command', 'if (Get-Module -ListAvailable BurntToast) { exit 0 } else { exit 1 }'], { stdio: 'ignore', windowsHide: true }).status === 0;
+    try { toast ??= spawnSync(exe('powershell'), ['-NoProfile', '-Command', 'if (Get-Module -ListAvailable BurntToast) { exit 0 } else { exit 1 }'], { stdio: 'ignore', windowsHide: true }).status === 0; } catch { toast = false; }
     if (!toast) return;
-    c = spawn('powershell', ['-NoProfile', '-Command', 'Import-Module BurntToast; New-BurntToastNotification -Text "Forja", $env:FORJA_MSG'], { env: { ...process.env, FORJA_MSG: text }, stdio: 'ignore', windowsHide: true });
+    c = spawn(exe('powershell'), ['-NoProfile', '-Command', 'Import-Module BurntToast; New-BurntToastNotification -Text "Forja", $env:FORJA_MSG'], { env: { ...process.env, FORJA_MSG: text }, stdio: 'ignore', windowsHide: true });
   } else if (process.platform === 'darwin') {
     c = spawn('osascript', ['-e', 'display notification (system attribute "FORJA_MSG") with title "Forja"'], { env: { ...process.env, FORJA_MSG: text }, stdio: 'ignore' });
   } else {

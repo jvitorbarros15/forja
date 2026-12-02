@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { IS_WIN, alive, aliveAsync, runAsync, killOne, killTree, spawnDetached, linkDir, notify } from '../engine/platform.mjs';
+import { IS_WIN, alive, aliveAsync, exe, findExe, runAsync, killOne, killTree, spawnDetached, linkDir, notify } from '../engine/platform.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'forja-plat-'));
 
@@ -127,3 +127,38 @@ test('aliveAsync rejects on probe timeout or error instead of returning false', 
     /timeout/
   );
 });
+
+const WIN = { SystemRoot: 'C:\\Windows', PATH: 'C:\\proj;.;bin;C:\\proj\\node_modules\\.bin;C:\\tools;C:\\Windows\\System32' };
+const has = (...files) => f => files.includes(f.toLowerCase());
+
+test('findExe skips the working directory, its subfolders and relative PATH entries', () => {
+  const o = { env: WIN, cwd: 'C:\\proj', exists: has('c:\\proj\\gh.exe', 'c:\\proj\\node_modules\\.bin\\gh.exe', 'bin\\gh.exe', 'c:\\tools\\gh.exe') };
+  assert.equal(findExe('gh', o), 'C:\\tools\\gh.exe');
+  assert.throws(() => findExe('gh', { ...o, exists: has('c:\\proj\\gh.exe', 'bin\\gh.exe') }), e => e.code === 'ENOENT');
+});
+
+test('findExe takes tasklist, taskkill and powershell from the system folders first', () => {
+  const o = { env: { ...WIN, PATH: 'C:\\proj;C:\\evil' }, cwd: 'C:\\proj', exists: has('c:\\proj\\tasklist.exe', 'c:\\evil\\tasklist.exe', 'c:\\windows\\system32\\tasklist.exe', 'c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe') };
+  assert.equal(findExe('tasklist', o), 'C:\\Windows\\System32\\tasklist.exe');
+  assert.equal(findExe('powershell', o), 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+});
+
+test('findExe leaves a name with a path alone, and keeps a given extension', () => {
+  assert.equal(findExe('C:\\x\\gh.exe', { env: WIN, cwd: 'C:\\proj', exists: () => false }), 'C:\\x\\gh.exe');
+  assert.equal(findExe('tool.cmd', { env: WIN, cwd: 'C:\\proj', exists: has('c:\\tools\\tool.cmd') }), 'C:\\tools\\tool.cmd');
+});
+
+test('on Windows exe never resolves a binary sitting in the working directory', { skip: !IS_WIN }, () => {
+  const dir = tmp();
+  try {
+    for (const n of ['git.exe', 'gh.exe']) writeFileSync(join(dir, n), '');
+    const url = new URL('../engine/platform.mjs', import.meta.url).href;
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', `import { exe } from ${JSON.stringify(url)}; for (const n of ['git', 'gh']) { try { console.log(exe(n)); } catch { console.log('none'); } }`], { cwd: dir, encoding: 'utf8' });
+    for (const line of out.trim().split(/\r?\n/)) assert.ok(line === 'none' || !line.toLowerCase().startsWith(dir.toLowerCase()), line);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('exe leaves a bare name alone off Windows', { skip: IS_WIN }, () => {
+  assert.equal(exe('git'), 'git');
+});
+

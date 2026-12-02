@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { gone } from './platform.mjs';
+import { exe, gone } from './platform.mjs';
 
 export const read = p => (existsSync(p) ? readFileSync(p, 'utf8') : '');
 export const readJson = (p, d) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : d);
@@ -83,7 +83,7 @@ export function scoreTable(text) {
 export const field = (text, key) => text.match(new RegExp(`^${key}:[ \\t]*(.*)$`, 'm'))?.[1].trim() || null;
 const ATTRIBUTION = /generated with \[?claude code|^\s*(?:🤖\s*)?co-authored-by:/i;
 export const stripAttribution = text => String(text ?? '').split('\n').filter(l => !ATTRIBUTION.test(l)).join('\n').replace(/\n(?:[ \t]*\n){3,}/g, '\n\n\n').trim();
-const run = (cmd, a) => execFileSync(cmd, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256e6 });
+const run = (cmd, a) => execFileSync(exe(cmd), a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256e6 });
 export const gh = (...a) => run('gh', a);
 export const git = (cwd, ...a) => run('git', ['-c', 'safe.directory=*', '-C', cwd, ...a]);
 

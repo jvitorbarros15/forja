@@ -1,6 +1,7 @@
 // What the machine can run locally, used by setup to recommend an Ollama triage model.
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
+import { exe } from './platform.mjs';
 
 // Download sizes in GB are approximate and come from the Ollama library page of each tag.
 export const TRIAGE_MODELS = {
@@ -12,7 +13,7 @@ const NOT_CHAT = /embed|rerank|^bge|^all-minilm|^paraphrase|^e5-/i;
 const UNIT = { KB: 1 / 1024 ** 2, MB: 1 / 1024, GB: 1, TB: 1024 };
 
 export function runCmd(cmd, args, env = process.env) {
-  try { return execFileSync(cmd, args, { encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env }); } catch { return ''; }
+  try { return execFileSync(exe(cmd), args, { encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env }); } catch { return ''; }
 }
 
 export function parseOllamaList(text) {

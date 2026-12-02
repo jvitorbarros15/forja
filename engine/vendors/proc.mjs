@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { IS_WIN, killTree } from '../platform.mjs';
+import { IS_WIN, killTree, safePathDirs } from '../platform.mjs';
 
 const JS = /\.(mjs|cjs|js)$/i;
 const quote = (a) => (/^[\w./:=\\@+,-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
@@ -13,7 +13,7 @@ export const tail = (s, n = 40) => String(s ?? '').trim().split('\n').slice(-n).
 
 function resolveWin(bin) {
   const hasPath = /[\\/]/.test(bin), names = /\.\w+$/.test(bin) ? [bin] : [`${bin}.exe`, `${bin}.cmd`];
-  const dirs = hasPath ? [''] : (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const dirs = hasPath ? [''] : safePathDirs();
   for (const d of dirs) for (const n of names) {
     const f = d ? path.join(d, n) : n;
     if (fs.existsSync(f)) return f;
@@ -31,7 +31,9 @@ export function exec(bin, args, { cwd, input = '', env, timeoutMs, onPid } = {})
   let cmd = bin, argv = args, shell = false;
   if (JS.test(bin)) { cmd = process.execPath; argv = [bin, ...args]; }
   else if (IS_WIN) {
-    const file = resolveWin(bin) ?? bin, target = /\.(cmd|bat)$/i.test(file) ? shimTarget(file) : null;
+    const file = resolveWin(bin) ?? (/[\\/]/.test(bin) ? bin : null);
+    if (!file) return Promise.resolve({ code: -1, out: '', err: `${bin} not found on PATH`, timedOut: false });
+    const target = /\.(cmd|bat)$/i.test(file) ? shimTarget(file) : null;
     if (target) { cmd = JS.test(target) ? process.execPath : target; argv = JS.test(target) ? [target, ...args] : args; }
     else if (/\.(cmd|bat)$/i.test(file)) {
       if (args.some((a) => CMD_META.test(a)) || args.join(' ').length > SHELL_MAX) {

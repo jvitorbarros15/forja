@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { ConfigError, loadProjectConfig, localFingerprint, mainDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { logCall } from './models.mjs';
-import { IS_WIN, alive, gone, killTree, notify as platformNotify, spawnDetached } from './platform.mjs';
+import { IS_WIN, alive, exe, gone, killTree, notify as platformNotify, spawnDetached } from './platform.mjs';
 import { roles } from './registry.mjs';
 import { bestEffort, gh as realGh, git, idsOf, locked, paths, pruneCommands, read, readCommands, readJson, writeJson } from './state.mjs';
 import { createTick } from './tick.mjs';
@@ -188,7 +188,7 @@ export function execStep(ctx, s) {
   try {
     for (const d of s.do ?? []) {
       if (d.run) {
-        const r = spawnSync(d.run[0], d.run.slice(1), { cwd: cfg.paths.project, encoding: 'utf8', maxBuffer: 256e6, timeout: 45 * MIN, windowsHide: true });
+        const r = spawnSync(exe(d.run[0]), d.run.slice(1), { cwd: cfg.paths.project, encoding: 'utf8', maxBuffer: 256e6, timeout: 45 * MIN, windowsHide: true });
         if (r.status !== 0) {
           const msg = `${label(d.run)}: ${brief(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`)}`;
           if (!d.optional) throw new Error(msg);

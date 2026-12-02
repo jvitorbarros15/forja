@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strings, t } from './i18n.mjs';
-import { alive, aliveAsync } from './platform.mjs';
+import { alive, aliveAsync, exe } from './platform.mjs';
 import { loadProjectConfig } from './config.mjs';
 import { idsOf, locked, paths, pruneCommands, read, readJson, writeJson } from './state.mjs';
 import { ID_RE } from './tick.mjs';
@@ -32,7 +32,7 @@ const cookieOf = (hdr, name) => {
   return null;
 };
 const shown = host => (host.includes(':') ? `[${host}]` : host);
-const defaultGh = args => new Promise((ok, no) => execFile('gh', args, { timeout: 60e3, windowsHide: true, maxBuffer: 1 << 20 }, (e, out, err) => (e ? no(new Error(String(err || e.message).trim().slice(0, 300))) : ok(String(out).trim()))));
+const defaultGh = args => new Promise((ok, no) => execFile(exe('gh'), args, { timeout: 60e3, windowsHide: true, maxBuffer: 1 << 20 }, (e, out, err) => (e ? no(new Error(String(err || e.message).trim().slice(0, 300))) : ok(String(out).trim()))));
 const snippet = b => String(b ?? '').replace(/<[^>]*>|[`#*>_\[\]]/g, ' ').replace(/[\x00-\x1f\x7f]+|\s+/g, ' ').trim().slice(0, 200);
 
 export function dashboardUrl(state) {
