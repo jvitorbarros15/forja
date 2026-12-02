@@ -326,6 +326,7 @@
   "ui.state.ciFail": "CI is red; Forja opens a new round to fix it.",
   "ui.state.approvedWait": "You approved. It merges on its own once CI is green.",
   "ui.state.prOpen": "PR open. It merges on its own once CI is green.",
+  "ui.state.prOwner": "PR open. Waits for your Approve once CI is green.",
   "ui.state.queued": "In the Forja queue.",
   "ui.wait.spec": "The agent writes the spec.",
   "ui.wait.builder": "The builder is working.",

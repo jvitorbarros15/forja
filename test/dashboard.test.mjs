@@ -116,3 +116,15 @@ test('dashboard strips ?t= from the URL and sends x-forja-token on fetch calls',
     { url: '/api/commands', opts: { method: 'POST', headers: { 'content-type': 'application/json' } } },
   ]);
 });
+
+test('a PR card says it waits for the owner unless the tier merges on its own', () => {
+  const fn = script.match(/function statusOf\(j\)\{[\s\S]*?\n\}\n/)[0];
+  const status = (tier, job) => vm.runInNewContext(`${fn}; statusOf(job)`, {
+    job: { stage: 'pr', tier, ...job }, t: k => k, needFor: () => null, running: () => [], ms: () => 0, waitOf: () => '',
+    CFG: { tiers: [{ id: 'A', approval: 'auto' }, { id: 'B', approval: 'owner' }] },
+  }).text;
+  assert.equal(status('B', {}), 'ui.state.prOwner');
+  assert.equal(status('A', {}), 'ui.state.prOpen');
+  assert.equal(status('B', { approved: true }), 'ui.state.approvedWait');
+  assert.equal(status('B', { ci: 'fail' }), 'ui.state.ciFail');
+});

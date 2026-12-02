@@ -648,7 +648,7 @@ function statusOf(j){
   if(ms(j.retryAt)>Date.now())return {kind:'wait',text:t('ui.state.retryAt',{time:hm(j.retryAt)})};
   const on=waitOf(j);
   if(on==='quota'||on==='claude'){const u=quotaUntil(on);return {kind:'quota',text:u?t('ui.state.quotaUntil',{time:hm(u)}):t('ui.state.quota'),until:u}}
-  if(j.stage==='pr')return {kind:'wait',text:j.ci==='fail'?t('ui.state.ciFail'):j.approved?t('ui.state.approvedWait'):t('ui.state.prOpen')};
+  if(j.stage==='pr')return {kind:'wait',text:j.ci==='fail'?t('ui.state.ciFail'):j.approved?t('ui.state.approvedWait'):CFG.tiers.find(x=>x.id===j.tier)?.approval==='owner'?t('ui.state.prOwner'):t('ui.state.prOpen')};
   if(WAIT[on])return {kind:WORKING.includes(on)?'run':'wait',text:t(WAIT[on])};
   if(on.startsWith('error:'))return {kind:'wait',text:t('ui.wait.error',{why:on.slice(6).trim()})};
   if(on)return {kind:'wait',text:on};

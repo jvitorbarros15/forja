@@ -326,6 +326,7 @@
   "ui.state.ciFail": "CI vermelho; a Forja abre uma nova rodada para corrigir.",
   "ui.state.approvedWait": "Você aprovou. O merge sai sozinho quando o CI ficar verde.",
   "ui.state.prOpen": "PR aberto. O merge sai sozinho quando o CI ficar verde.",
+  "ui.state.prOwner": "PR aberto. Aguarda o seu Approve quando o CI ficar verde.",
   "ui.state.queued": "Na fila da Forja.",
   "ui.wait.spec": "O agente escreve a especificação.",
   "ui.wait.builder": "O construtor está trabalhando.",
