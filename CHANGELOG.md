@@ -12,6 +12,10 @@
 
 - The not-set-up message no longer tells you to merge the config.
 
+### Fixed
+
+- Intake no longer depends on GitHub search indexing; new labeled issues are picked up immediately.
+
 ## 0.1.1 - 2026-12-02
 
 ### Fixed

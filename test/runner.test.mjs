@@ -45,7 +45,7 @@ const job = (E, n, patch = {}) => E.ctx().T.setJob(n, { stage: 'build', round: 1
 
 test('dry-run once prints steps without writing board', async () => {
   const E = mkEnv();
-  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[{"number":5,"title":"Add thing"}]' : a[0] === 'api' ? 'owner\n' : ''));
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[{"number":5,"title":"Add thing","labels":[{"name":"forja"}]}]' : a[0] === 'api' ? 'owner\n' : ''));
   assert.equal(await run(['--project', E.project, '--dry-run'], E.opts), 0);
   const out = E.logs.join('\n');
   assert.match(out, /step pickup #5/);
@@ -329,7 +329,7 @@ test('reapDead closes a dead deploy run, its cards and its command', () => {
 test('feedQueue labels the first issue whose dependencies are closed', () => {
   const E = mkEnv(), view = { 20: { state: 'OPEN', body: 'Depends on: #5', labels: [] }, 5: { state: 'OPEN' }, 21: { state: 'OPEN', body: '', labels: [] } };
   put(E.P.queue, [20, 21]);
-  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[{"number":1}]' : a[1] === 'view' ? JSON.stringify(view[a[2]]) : ''));
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[{"number":1,"labels":[{"name":"forja"}]}]' : a[1] === 'view' ? JSON.stringify(view[a[2]]) : ''));
   feedQueue(E.ctx());
   assert.deepEqual(E.calls.at(-1).slice(0, 3), ['issue', 'edit', '21']);
   assert.ok(E.calls.at(-1).includes('forja'));

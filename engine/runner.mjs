@@ -286,7 +286,7 @@ export function feedQueue(ctx) {
     const cur = readJson(P.queue, []), next = cur.filter(x => x !== n);
     if (next.length !== cur.length) writeJson(P.queue, next);
   });
-  const open = ghj('issue', 'list', '-R', R, '--label', cfg.intakeLabel, '--state', 'open', '--json', 'number').map(i => i.number);
+  const open = ghj('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,labels', '--limit', '500').filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)).map(i => i.number);
   const done = new Set(readJson(P.board, { jobs: [] }).jobs.filter(j => ['merged', 'deployed', 'needs-you', 'failed'].includes(j.stage)).map(j => j.issue));
   if (open.filter(n => !done.has(n)).length >= cfg.queue.max) return;
   for (const n of queue) {

@@ -527,7 +527,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now } = {}) {
 
     // The events call pages through the whole history, so an issue an approver did not label is checked again only when
     // GitHub says the issue changed (a new label event bumps updatedAt).
-    const label = JSON.stringify(cfg.intakeLabel), seen = readJson(P.ignored, {}), open = JSON.parse(gh('issue', 'list', '-R', R, '--label', cfg.intakeLabel, '--state', 'open', '--json', 'number,title,updatedAt', '--limit', '100')), kept = {};
+    const label = JSON.stringify(cfg.intakeLabel), seen = readJson(P.ignored, {}), open = JSON.parse(gh('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,title,updatedAt,labels', '--limit', '500')).filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
     for (const i of open) {
       if (b.jobs.some(j => j.issue === i.number) || (only && i.number !== only)) continue;
       const known = seen[i.number];

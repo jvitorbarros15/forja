@@ -805,7 +805,7 @@ test('a PR command in en does not accept the pt-BR alias', () => {
 });
 
 test('a label by a non-approver is ignored', () => {
-  const by = login => (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 5, title: 'Add a thing' }]) : a[0] === 'api' ? `${login}\n` : '');
+  const by = login => (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 5, title: 'Add a thing', labels: [{ name: 'forja' }] }]) : a[0] === 'api' ? `${login}\n` : '');
   const C = mkEnv(MULTI);
   const ignored = createTick(C.cfg, { gh: by('stranger') }).tick({ dryRun: true });
   assert.deepEqual(ignored.ignored, [{ issue: 5, labeledBy: 'stranger' }]);
@@ -820,9 +820,18 @@ test('a label by a non-approver is ignored', () => {
   assert.deepEqual([s.do[0].agent, s.do[0].model, s.do[0].cwd, s.do[0].out], ['spec', 'sonnet', C.cfg.paths.main, `${C.J(5)}/spec.md`]);
 });
 
+test('an open issue without the intake label is ignored and no --label filter is used', () => {
+  const C = mkEnv(MULTI);
+  const seen = [];
+  const gh = (...a) => (seen.push(a), a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 7, title: 'y', labels: [{ name: 'bug' }] }, { number: 8, title: 'z', labels: [{ name: 'forja' }] }]) : a[0] === 'api' ? 'owner\n' : '');
+  const r = createTick(C.cfg, { gh }).tick({ dryRun: true });
+  assert.deepEqual(r.steps.map(s => s.issue), [8]);
+  assert.ok(!seen.some(a => a.includes('--label')));
+});
+
 test('the tick returns the unchanged result shape and holds Claude steps while Claude is limited', () => {
   const C = mkEnv(MULTI);
-  const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 6, title: 'x' }]) : a[0] === 'api' ? 'owner\n' : '');
+  const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 6, title: 'x', labels: [{ name: 'forja' }] }]) : a[0] === 'api' ? 'owner\n' : '');
   const r = createTick(C.cfg, { gh }).tick({ dryRun: true });
   assert.deepEqual(Object.keys(r), ['at', 'dryRun', 'quota', 'steps', 'waiting', 'ignored']);
   assert.equal(r.steps.length, 1);
@@ -861,7 +870,7 @@ test('approver logins compare case-insensitively', () => {
   put(C.P.board, { jobs: [job({ issue: 22, stage: 'needs-you', pr: 9, reviews: R, note: 'n', ai: null })] });
   const r = createTick(C.cfg, { gh: prGh([{ author: { login: 'mixedcase' }, body: '/approve', createdAt: later(60e3) }]) }).tick({ dryRun: true });
   assert.deepEqual(r.steps.map(s => s.step), ['open-pr']);
-  const by = login => (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 5, title: 'x' }]) : a[0] === 'api' ? `${login}\n` : '');
+  const by = login => (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 5, title: 'x', labels: [{ name: 'forja' }] }]) : a[0] === 'api' ? `${login}\n` : '');
   assert.equal(createTick(C.cfg, { gh: by('MIXEDCASE') }).tick({ dryRun: true }).steps[0].step, 'pickup');
 });
 
@@ -916,7 +925,7 @@ test('a reviewer file carries the commit the runner saw at launch, whatever the 
 test('an issue an approver did not label is not looked up again until GitHub says it changed', () => {
   const C = mkEnv(MULTI);
   let events = 0, updatedAt = '2026-01-01T00:00:00Z', by = 'stranger';
-  const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? (a.includes('number,title,updatedAt') ? JSON.stringify([{ number: 5, title: 'x', updatedAt }]) : '[]') : a[0] === 'api' ? (events++, `${by}\n`) : '');
+  const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? (a.includes('number,title,updatedAt,labels') ? JSON.stringify([{ number: 5, title: 'x', updatedAt, labels: [{ name: 'forja' }] }]) : '[]') : a[0] === 'api' ? (events++, `${by}\n`) : '');
   const tick = o => createTick(C.cfg, { gh }).tick(o);
   assert.deepEqual(tick({ dryRun: true }).ignored, [{ issue: 5, labeledBy: 'stranger' }]);
   assert.equal(events, 1);
