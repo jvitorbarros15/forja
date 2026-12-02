@@ -633,7 +633,7 @@ test('claude-only medium build runs the builder agent on sonnet', () => {
 
 test('the Claude builder starts only once setup, run in the background, has finished; a failed setup backs off 1/5/15 min before failing', () => {
   const C = mkEnv(CLAUDE_ONLY), j = o => job({ issue: 3, stage: 'build', executor: 'medium', entry: 'claude:sonnet', since: later(-60e3), ...o });
-  const run = o => put(`${C.J(3)}/run-setup.json`, { kind: 'setup', pid: process.pid, startedAt: later(-30e3), ...o });
+  const run = o => put(`${C.J(3)}/run-setup.json`, { kind: 'setup', pid: process.pid, startedAt: now(), ...o });
   const first = C.T.stepFor(j(), {});
   assert.equal(first.step, 'build');
   assert.match(sh(first.do[0]), / setup 3$/);
