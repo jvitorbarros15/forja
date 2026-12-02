@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.3 - 2026-12-02
+
+### Security
+
+- A merged `forja-main` config now always wins. A `.forja/config.json` in the project folder with `configSource: "local"` is ignored once forja-main has a merged config, so checking out an unmerged branch or pulling a tracked `.forja/config.json` cannot swap the config of a repo-mode install. `doctor` warns when it ignores a local file.
+- With a local config, the runner records a SHA-256 of the config and the agent and prompt overrides when it starts and checks it every cycle. If check commands (which run as you) change them, the runner stops advancing work, shows "Local config or overrides changed while running; review them and run /forja:start again" in the dashboard and `/forja:status`, and `/forja:start` restarts it. The README safety model now says agent file tools cannot reach the project folder but check commands can, so changes are detected, not prevented.
+- `init --commit` no longer pushes other unpushed commits: it commits the config locally and says so when the branch has commits not on the remote default branch. `.gitignore` is staged only when the added `.forja/state/` line is its whole change. It pushes to the remote whose URL matches `repo`, else `origin`.
+
+### Fixed
+
+- A broken or invalid local `.forja/config.json` is reported as an error instead of silently falling back to the forja-main config.
+- A warning is logged when the open-issue list reaches the 500 limit, since older labeled issues may be missed.
+- The dashboard PR card says it waits for your Approve on owner-approval tiers instead of claiming the PR merges on its own.
+- README and `/forja:setup` docs no longer say the working copy is never touched, that protected paths stop any PR from changing a repo config, or leave out what `--commit` pushes.
+
 ## 0.1.2 - 2026-12-02
 
 ### Added
