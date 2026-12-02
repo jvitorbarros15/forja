@@ -128,3 +128,46 @@ test('a PR card says it waits for the owner unless the tier merges on its own', 
   assert.equal(status('B', { approved: true }), 'ui.state.approvedWait');
   assert.equal(status('B', { ci: 'fail' }), 'ui.state.ciFail');
 });
+
+test('Stop and remove: a button on every open card and in the drawer controls, with an inline confirm and no window dialog', () => {
+  assert.doesNotMatch(script, /\b(window\.)?(confirm|alert|prompt)\s*\(/);
+  assert.match(script, /drop:\{tone:'bad',name:'ui\.act\.drop'/);
+  const fn = script.match(/function dropControl\(j,inDrawer\)\{[\s\S]*?\n\}\n/)[0];
+  assert.match(fn, /t\('ui\.act\.drop'\)/);
+  assert.match(fn, /t\('ui\.drop\.confirm'\)/);
+  assert.match(fn, /actBtn\('drop',id,\{primary:true,label:t\('ui\.drop\.yes'\)/);
+  assert.match(fn, /t\('ui\.cancel'\)/);
+  assert.match(fn, /if\(!num\(j\.issue\)\|\|finished\(j\)\)return null/);
+  assert.match(script, /dropped\(j\)\?null:h\('section',\{class:'actions'\}/);
+  assert.match(script, /dropOpen\.has\(id\)\?null:dropControl\(j,true\)/);
+  assert.match(script, /drop\?h\('div',\{class:'cact'\},drop\):null/);
+  assert.match(script, /inDrawer\?null:dropControl\(j,false\)/);
+  assert.match(script, /dropped\(j\)\)return -1/);
+  assert.match(script, /\(dropped\(j\)&&allDone\)/);
+  assert.match(script, /t\('ui\.state\.removed'\)/);
+  assert.equal(en['ui.drop.confirm'], 'Stop this job, close its PR and remove it from Forja? The issue stays open.');
+  assert.equal(en['ui.act.drop'], 'Stop and remove');
+  assert.equal(en['ui.state.removed'], 'Removed');
+});
+
+test('the drop confirm shows only for open jobs of an issue, opens in place and sends nothing before Confirm', () => {
+  const fn = script.match(/function dropControl\(j,inDrawer\)\{[\s\S]*?\n\}\n/)[0];
+  const tree = (el) => (el === null || typeof el !== 'object' ? el : { tag: el.tag, props: el.props, kids: el.kids.flat(9).map(tree) });
+  const h = (tag, props, ...kids) => ({ tag, props: props ?? {}, kids });
+  const ctx = { dropOpen: new Set(), sigBoard: '', sigDrawer: '', num: Number, finished: j => ['merged', 'deployed', 'dropped'].includes(j.stage), t: k => k, h, render() {}, actBtn: (a, id, o) => ({ tag: 'actBtn', props: { a, id, ...o }, kids: [] }), document: { querySelector: () => null }, CSS: { escape: x => x } };
+  const call = j => vm.runInNewContext(`${fn}; dropControl(j, false)`, { ...ctx, j });
+  assert.equal(call({ id: '5', issue: 5, stage: 'merged' }), null);
+  assert.equal(call({ id: '5', issue: 5, stage: 'dropped' }), null);
+  assert.equal(call({ id: 'x', issue: null, stage: 'build' }), null);
+  const closed = call({ id: '5', issue: 5, stage: 'needs-you' });
+  assert.deepEqual([closed.tag, closed.props['data-tone'], closed.props['aria-expanded'], closed.kids], ['button', 'bad', 'false', ['ui.act.drop']]);
+  closed.props.onclick();
+  assert.ok(ctx.dropOpen.has('5'));
+  const open = call({ id: '5', issue: 5, stage: 'build' });
+  assert.deepEqual(tree(open).kids.map(k => k.tag ?? k), ['p', 'div']);
+  assert.equal(open.kids[0].kids[0], 'ui.drop.confirm');
+  const [yes, cancel] = open.kids[1].kids;
+  assert.deepEqual([yes.props.a, yes.props.label, cancel.kids], ['drop', 'ui.drop.yes', ['ui.cancel']]);
+  cancel.props.onclick();
+  assert.equal(ctx.dropOpen.has('5'), false);
+});

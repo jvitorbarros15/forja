@@ -207,7 +207,12 @@ kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2
 .ev{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12px;color:var(--muted)}
 .ev .chip{background:var(--surface)}
 .ev .chip.PASS,.ev .chip.pass{background:var(--ok-soft)}.ev .chip.CHANGES,.ev .chip.fail{background:var(--bad-soft)}.ev .chip.OVR{background:var(--surface)}
-.redo{display:flex;flex-direction:column;gap:8px}
+.redo,.confirm{display:flex;flex-direction:column;gap:8px}
+.confirm{border:1px solid var(--bad);background:var(--bad-soft);border-radius:9px;padding:10px 12px}
+.confirm p{font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.cact{padding:0 14px 12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.cact .btn{min-height:34px;padding:0 12px;font-size:12.5px}
+.dbox>.btn{align-self:flex-start}
 label.lab{font-size:12px;font-weight:650;color:var(--muted)}
 textarea{width:100%;min-height:76px;border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;background:var(--surface);resize:vertical}
 textarea.miss,input.miss{border-color:var(--redo);box-shadow:0 0 0 3px var(--redo-soft)}
@@ -239,7 +244,7 @@ textarea.miss,input.miss{border-color:var(--redo);box-shadow:0 0 0 3px var(--red
 .drow .id{font:600 12px var(--mono)}
 .drow .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drow .s{font-size:12px;color:var(--ok);white-space:nowrap}
-.drow .s.wait{color:var(--deploy)}
+.drow .s.wait{color:var(--deploy)}.drow .s.gone{color:var(--bad)}
 .more{margin-top:10px}
 
 /* 9. Drawer */
@@ -598,7 +603,8 @@ const ACT={
   deploy:{tone:'deploy',name:'ui.act.deploy',sent:'ui.act.deploy.sent',run:'ui.act.deploy.run',done:'ui.act.deploy.done'},
   'deploy-test':{tone:'deploy-test',name:'ui.act.deployTest',sent:'ui.act.deployTest.sent',run:'ui.act.deployTest.run',done:'ui.act.deployTest.done'},
   pause:{tone:'pause',name:'ui.act.pause',sent:'ui.act.pause.sent',done:'ui.act.pause.done'},
-  resume:{tone:'pause',name:'ui.act.resume',sent:'ui.act.resume.sent',done:'ui.act.resume.done'}
+  resume:{tone:'pause',name:'ui.act.resume',sent:'ui.act.resume.sent',done:'ui.act.resume.done'},
+  drop:{tone:'bad',name:'ui.act.drop',sent:'ui.act.drop.sent',done:'ui.act.drop.done'}
 };
 const VEND={claude:'Claude',codex:'Codex',gemini:'Gemini',agy:'Agy',ollama:'Ollama',local:'Local'};
 const vName=v=>VEND[v]||cap(String(v||'?'));
@@ -608,13 +614,14 @@ const roleName=r=>{const s=String(r||'');if(ROLE[s])return t(ROLE[s]);if(s.start
 
 let jobs=[],cmds=[],dep={test:null,deploy:null},run=null,qd=null,idata=null;
 let q='',tierF='',stageF='',showAll=false,view='board',openId=null,order=[],booted=false;
-let noteDrafts={},redoOpen=new Set(),openRounds=new Set(),sigBoard='',sigDrawer='';
+let noteDrafts={},redoOpen=new Set(),dropOpen=new Set(),openRounds=new Set(),sigBoard='',sigDrawer='';
 let cmdSeen=new Map(),needSeen=new Map(),depSeen='';
 const flashes=new Map(),sending=new Set();
 const withId=d=>({...d,id:d.issue?String(d.issue):String(d.id)});
 const ref=j=>num(j.issue)?`#${num(j.issue)}`:num(j.pr)?`PR #${num(j.pr)}`:t('ui.noIssue');
 const tierOf=j=>RANK[j.tier]!==undefined?j.tier:'';
-const finished=j=>['merged','deployed'].includes(j.stage);
+const finished=j=>['merged','deployed','dropped'].includes(j.stage);
+const dropped=j=>j.stage==='dropped';
 const stopped=j=>['needs-you','failed'].includes(j.stage);
 const jobStart=j=>(j.events||[])[0]?.at||'';
 const jobSpan=j=>{const ev=j.events||[];return ev.length>1?spanMs(ev[0].at,ev.at(-1).at):0};
@@ -626,7 +633,7 @@ const tokTotal=j=>j.tokens&&Number.isFinite(Number(j.tokens.total))?j.tokens.tot
 // A stopped job carries its own reason; any other stage never shows a stale stop note.
 const needFor=j=>stopped(j)?(j.need||{why:j.note||t('ui.noReason'),action:'',buttons:['approve','redo']}):null;
 const stepIdx=j=>{
-  if(j.stage==='deployed')return 6;if(j.stage==='merged')return 4;if(j.stage==='pr')return 4;if(j.stage==='approve')return 3;
+  if(dropped(j))return -1;if(j.stage==='deployed')return 6;if(j.stage==='merged')return 4;if(j.stage==='pr')return 4;if(j.stage==='approve')return 3;
   if(stopped(j))return j.pr?4:!num(j.round)?0:Object.keys(j.reviews||{}).length?2:1;
   return Math.max(0,STAGES.indexOf(j.stage));
 };
@@ -642,6 +649,7 @@ function statusOf(j){
   const need=needFor(j),ws=running(j);
   if(j.paused)return {kind:'pause',text:t('ui.state.paused')};
   if(need)return {kind:'need',text:need.why};
+  if(j.stage==='dropped')return {kind:'done',text:t('ui.state.removedFull')};
   if(j.stage==='deployed')return {kind:'done',text:t('ui.state.live')+(jobSpan(j)?' · '+t('ui.state.tookIn',{d:fmtDone(jobSpan(j))}):'')};
   if(j.stage==='merged')return {kind:'done',text:t('ui.state.merged')+(jobSpan(j)?' · '+t('ui.state.tookIn',{d:fmtDone(jobSpan(j))}):'')};
   if(ws.length)return {kind:'run',since:ws[0].startedAt,text:`${mName(ws[0].model)} · ${roleName(ws[0].role)}${ws.length>1?` (+${ws.length-1})`:''}`};
@@ -694,6 +702,13 @@ function actBtn(action,jobId,o={}){
   const a=ACT[action],k=action+':'+jobId,busy=sending.has(k);
   return h('button',{type:'button',class:'btn'+(o.primary?' primary':'')+(o.big?' big':'')+(busy?' sending':''),'data-tone':a.tone,'data-key':o.key||`act:${action}:${jobId}`,disabled:!!o.disabled,title:o.title||null,'aria-busy':busy?'true':null,onclick:e=>send(action,jobId,e.currentTarget)},o.label||t(a.name));
 }
+// Stop and remove: the button opens an inline confirm in the same place; nothing is sent before Confirm.
+function dropControl(j,inDrawer){
+  const id=j.id;if(!num(j.issue)||finished(j))return null;
+  const open=dropOpen.has(id),sfx=inDrawer?':d':'',close=()=>{dropOpen.delete(id);sigBoard='';sigDrawer='';render()};
+  if(!open)return h('button',{type:'button',class:'btn','data-tone':'bad','data-key':`drop:${id}${sfx}`,'aria-expanded':'false',onclick:()=>{dropOpen.add(id);sigBoard='';sigDrawer='';render();document.querySelector(`[data-key="act:drop:${CSS.escape(id)}${sfx}"]`)?.focus()}},t('ui.act.drop'));
+  return h('div',{class:'confirm dropbox','data-tone':'bad',role:'group','aria-label':t('ui.act.drop')},h('p',null,t('ui.drop.confirm')),h('div',{class:'btns'},actBtn('drop',id,{primary:true,label:t('ui.drop.yes'),key:`act:drop:${id}${sfx}`}),h('button',{class:'btn',type:'button','data-key':`drop:cancel:${id}${sfx}`,onclick:close},t('ui.cancel'))));
+}
 function evidence(j){
   const rv=Object.entries(j.reviews||{}),files=j.files||[],add=files.reduce((s,f)=>s+num(f.add),0),del=files.reduce((s,f)=>s+num(f.del),0);
   const bits=[...rv.map(([k,r])=>reviewChip(j,k,r))];
@@ -715,7 +730,7 @@ function decision(j,inDrawer){
     h('button',{type:'button',class:'btn'+(open?' primary':''),'data-tone':'redo','data-key':`redo:${id}${inDrawer?':d':''}`,disabled:!canRedo,'aria-expanded':String(open),onclick:()=>{if(redoOpen.has(id))redoOpen.delete(id);else redoOpen.add(id);sigBoard='';sigDrawer='';render()}},t('ui.act.redoNote')));
   const redo=open?h('div',{class:'redo','data-tone':'redo'},h('label',{class:'lab',for:note.id},t('ui.redo.label')),note,h('div',{class:'btns'},actBtn('redo',id,{primary:true,label:t('ui.redo.send'),key:`act:redo:${id}${inDrawer?':d':''}`}),h('button',{class:'btn',type:'button',onclick:()=>{redoOpen.delete(id);sigBoard='';sigDrawer='';render()}},t('ui.cancel')))):null;
   const queued=openCmds(id).map(c=>{const a=ACT[c.action];return a?shim(h('div',{class:'queued','data-tone':a.tone},`${t(a.name)} · ${t(CST[c.status]||'ui.cmd.pending')}`)):null});
-  return h('div',{class:'dbox'},h('p',{class:'why'},need.why),need.action?h('p',{class:'todo'},need.action):null,aiBox,btns,redo,queued,!canApprove&&need.blocked?h('p',{class:'hint'},t('ui.approve.off',{why:need.blocked})):null,!canRedo&&busy?h('p',{class:'hint'},t('ui.redo.busy')):null,evidence(j));
+  return h('div',{class:'dbox'},h('p',{class:'why'},need.why),need.action?h('p',{class:'todo'},need.action):null,aiBox,btns,redo,queued,!canApprove&&need.blocked?h('p',{class:'hint'},t('ui.approve.off',{why:need.blocked})):null,!canRedo&&busy?h('p',{class:'hint'},t('ui.redo.busy')):null,evidence(j),inDrawer?null:dropControl(j,false));
 }
 const seenCards=new Set();
 function card(j){
@@ -731,7 +746,8 @@ function card(j){
     !stopCard?[openCmds(j.id).map(c=>{const a=ACT[c.action];return a?shim(h('div',{class:'queued','data-tone':a.tone},`${t(a.name)} · ${t(CST[c.status]||'ui.cmd.pending')}`)):null}),
       h('div',{class:'state '+st.kind},h('span',null,st.text,st.since?[' · ',tk(st.since)]:null)),
       h('div',{class:'foot'},h('span',null,j.branch||''),tokTotal(j)?h('span',null,`${compact(tokTotal(j))} ${t('ui.tokens')}`):null)]:null);
-  return flashOf(h('article',{class:'card'+(fresh?' rise':'')+(stopCard?' stopped':live?' running':'')},body,stopCard?decision(j,false):null),j.id);
+  const drop=stopCard?null:dropControl(j,false);
+  return flashOf(h('article',{class:'card'+(fresh?' rise':'')+(stopCard?' stopped':live?' running':'')},body,stopCard?decision(j,false):null,drop?h('div',{class:'cact'},drop):null),j.id);
 }
 
 /* ---------- 15. Render: board ---------- */
@@ -771,14 +787,14 @@ function renderDeploy(){
 function section(cls,title,count,...kids){return h('section',{class:'sec '+cls},h('header',null,h('h2',null,title),h('span',{class:'count'+(cls==='need'&&count?' hot':'')},count)),kids)}
 function doneRow(j){
   const waiting=j.stage==='merged';
-  return h('button',{type:'button',class:'drow','data-key':'done:'+j.id,onclick:()=>openDrawer(j.id,true)},h('span',{class:'id'},ref(j)),h('span',{class:'t'},j.title||''),h('span',{class:'s'+(waiting?' wait':'')},waiting?t('ui.state.mergedShort'):t('ui.state.live'),jobSpan(j)?' · '+fmtDone(jobSpan(j)):'',tokTotal(j)?` · ${compact(tokTotal(j))} ${t('ui.tokens')}`:''));
+  return h('button',{type:'button',class:'drow','data-key':'done:'+j.id,onclick:()=>openDrawer(j.id,true)},h('span',{class:'id'},ref(j)),h('span',{class:'t'},j.title||''),h('span',{class:'s'+(waiting?' wait':dropped(j)?' gone':'')},waiting?t('ui.state.mergedShort'):dropped(j)?t('ui.state.removed'):t('ui.state.live'),jobSpan(j)&&!dropped(j)?' · '+fmtDone(jobSpan(j)):'',tokTotal(j)?` · ${compact(tokTotal(j))} ${t('ui.tokens')}`:''));
 }
 function renderBoard(){
   const list=jobs.filter(passes),filtering=!!(q||tierF||stageF);
   const needs=list.filter(needFor).sort((a,b)=>String(a.updatedAt).localeCompare(String(b.updatedAt)));
   const active=list.filter(j=>!finished(j)&&!needFor(j)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const day=Date.now()-864e5,allDone=showAll||stageF==='done';
-  const done=list.filter(j=>j.stage==='merged'||(j.stage==='deployed'&&(allDone||ms(j.updatedAt)>day))).sort((a,b)=>ms(b.updatedAt)-ms(a.updatedAt));
+  const done=list.filter(j=>j.stage==='merged'||(j.stage==='deployed'&&(allDone||ms(j.updatedAt)>day))||(dropped(j)&&allDone)).sort((a,b)=>ms(b.updatedAt)-ms(a.updatedAt));
   order=[...needs,...active,...done].map(j=>j.id);
   const nNeed=jobs.filter(needFor).length;
   document.title=(nNeed?`(${nNeed}) `:'')+'Forja';
@@ -799,7 +815,7 @@ function renderBoard(){
 }
 function render(){
   const minute=Math.floor(Date.now()/60000),live=[...flashes].filter(([,f])=>f.until>Date.now());
-  const sig=JSON.stringify([jobs,cmds,dep,run?.waiting,run?.quota,showAll,minute,live,[...sending],[...redoOpen],q,tierF,stageF,booted]);
+  const sig=JSON.stringify([jobs,cmds,dep,run?.waiting,run?.quota,showAll,minute,live,[...sending],[...redoOpen],[...dropOpen],q,tierF,stageF,booted]);
   if(sig!==sigBoard){sigBoard=sig;renderBoard();renderBanner()}
   if(view==='cap')renderCap();
   if(openId)openDrawer(openId);
@@ -832,7 +848,7 @@ function openDrawer(id,focus){
   const d=$('drawer'),fresh=openId!==id||d.hidden;
   openId=id;
   const n=stepIdx(j),pr=num(j.pr),issue=num(j.issue),mine=cmdsOf(id).filter(c=>c.status==='pending'||c.status==='running'||Date.now()-Date.parse(c.doneAt||c.at)<30*60000),need=needFor(j),st=statusOf(j);
-  const sig=JSON.stringify([j,mine,dep,waitOf(j),run?.quota,Math.floor(Date.now()/60000),[...sending],[...redoOpen],flashes.get(id)?.until>Date.now()]);
+  const sig=JSON.stringify([j,mine,dep,waitOf(j),run?.quota,Math.floor(Date.now()/60000),[...sending],[...redoOpen],[...dropOpen],flashes.get(id)?.until>Date.now()]);
   if(fresh||sig!==sigDrawer){
     sigDrawer=sig;
     const ds=deployState(),depBusy=!!ds?.busy,busy=running(j).some(w=>w.role!=='advisor');
@@ -843,12 +859,14 @@ function openDrawer(id,focus){
       h('div',{class:'links'},issue?h('a',{href:`${REPO}/issues/${issue}`,target:'_blank',rel:'noopener'},t('ui.link.issue',{n:issue})):null,pr?[h('a',{href:`${REPO}/pull/${pr}`,target:'_blank',rel:'noopener'},t('ui.link.pr',{n:pr})),h('a',{href:`${REPO}/pull/${pr}/files`,target:'_blank',rel:'noopener'},t('ui.link.diff'))]:null,j.branch&&!pr?h('a',{href:`${REPO}/compare/${CFG.defaultBranch}...${encodeURIComponent(j.branch)}`,target:'_blank',rel:'noopener'},t('ui.link.compare')):null),
       h('section',null,h('h3',null,t('ui.sec.stage')),h('ol',{class:'stepper'},STAGES.map((k,i)=>h('li',{class:i<n?'done':i===n&&n<6?(stopped(j)?'stop':'now'):'','aria-current':i===n&&n<6?'step':null},t(STEP[k]))))),
       j.summary?h('section',null,h('h3',null,t('ui.sec.summary')),h('p',{class:'summary'},j.summary)):null,
-      h('section',{class:'actions'},h('h3',null,t('ui.sec.controls')),
+      dropped(j)?null:h('section',{class:'actions'},h('h3',null,t('ui.sec.controls')),
         h('div',{class:'btns'},
           canDeploy?actBtn('deploy',id,{primary:ds?.primary==='deploy',disabled:depBusy,key:'d:deploy'}):null,
           canDeploy?actBtn('deploy-test',id,{label:t('ui.dep.testNoPublish'),disabled:depBusy,key:'d:test'}):null,
           actBtn(j.paused?'resume':'pause',id,{primary:!!j.paused,disabled:!issue,key:'d:pause'}),
-          !need&&issue&&!finished(j)?h('button',{type:'button',class:'btn','data-tone':'redo','data-key':`redo:${id}:d`,disabled:busy,onclick:()=>{redoOpen.add(id);sigDrawer='';render();$('note-d')?.focus()}},t('ui.act.redoNote')):null),
+          !need&&issue&&!finished(j)?h('button',{type:'button',class:'btn','data-tone':'redo','data-key':`redo:${id}:d`,disabled:busy,onclick:()=>{redoOpen.add(id);sigDrawer='';render();$('note-d')?.focus()}},t('ui.act.redoNote')):null,
+          dropOpen.has(id)?null:dropControl(j,true)),
+        dropOpen.has(id)?dropControl(j,true):null,
         !need&&redoOpen.has(id)?h('div',{class:'redo','data-tone':'redo'},h('label',{class:'lab',for:'note-d'},t('ui.redo.label')),(()=>{const x=h('textarea',{id:'note-d','data-key':`note:${id}:d`,placeholder:t('ui.redo.ph'),oninput:e=>{noteDrafts[id]=e.target.value;e.target.classList.remove('miss')}});x.value=noteDrafts[id]||'';return x})(),h('div',{class:'btns'},actBtn('redo',id,{primary:true,label:t('ui.redo.send'),key:`act:redo:${id}:d`}))):null,
         h('p',{class:'hint',id:'actHint'},t('ui.controls.hint')),
         mine.slice(0,5).map(cmdRow)),
@@ -892,6 +910,7 @@ async function send(action,jobId,btn){
     if(!r.ok){toast('bad',t('ui.send.notSent',{name}),o.error||t('ui.send.refused'));return render()}
     toast(a.tone,name,o.deduped?t('ui.send.deduped'):t(a.sent));
     if(action==='redo'){noteDrafts[jobId]='';redoOpen.delete(jobId)}
+    if(action==='drop')dropOpen.delete(jobId);
     const all=['deploy','deploy-test'].includes(action)?[...jobs.filter(j=>j.stage==='merged').map(j=>j.id),'deploy',jobId]:[jobId];
     sigBoard='';sigDrawer='';await loadCmds();flash(all,a.tone);
   }catch{sending.delete(key);toast('bad',t('ui.send.offline',{name}),t('ui.send.offlineText'));sigBoard='';render()}
