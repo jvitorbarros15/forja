@@ -42,7 +42,7 @@ Then, in Claude Code inside any git repository with a GitHub remote:
 /forja:setup
 ```
 
-`/forja:setup` detects what is installed, asks before turning on optional vendors, and writes `.forja/config.json`. Commit that file and merge it to your default branch, then start the engine. The runner reads its config only from the merged branch: `/forja:start` refuses to run, and `/forja:doctor` warns, until `.forja/config.json` is on the default branch.
+`/forja:setup` detects what is installed, asks before turning on optional vendors, and writes `.forja/config.json`. It also asks where the config lives. **Local** (the default) keeps it only on your machine: nothing is committed, and `/.forja/` goes in `.git/info/exclude`. **GitHub** puts it in the repo so it is versioned and shared: Forja commits it and pushes it to your default branch for you. Then start the engine. With a repo config the runner reads it only from the merged branch, so `/forja:start` refuses to run, and `/forja:doctor` warns, until `.forja/config.json` is on the default branch.
 
 ```
 /forja:start
@@ -141,7 +141,8 @@ The local dashboard shows each job, the stage it is in, its reviews and the butt
 - **Protected paths.** `.forja/**`, `.github/workflows/**` and `.claude/**` cannot be edited by the builder. Any diff that touches them needs owner approval, whatever its tier.
 - **Check commands run code the builder wrote.** `checks.install`, `typecheck`, `test` and `build`, the allowed test commands of the agents and `ui.serve` and `ui.verify` all run in a job's worktree with your user rights, your environment and your `gh` token, and they execute what the builder just wrote (tests, scripts, install hooks). Forja cannot sandbox that. Run it in a VM, a container or a separate OS account, and give `gh` a token scoped to this one repository (a fine-grained token with only contents, pull requests and issues).
 - **Your working copy is never touched.** Forja works only in its own worktrees, `<worktreeRoot>/forja-main` and `<worktreeRoot>/forja-<issue>`.
-- **Merged config only.** Forja reads `.forja/config.json` and agent overrides from the merged `forja-main` worktree. A change takes effect after you merge it, never from an open branch. `forja-main` is Forja's own: before every fast-forward and every runner cycle (except while a deploy runs) anything changed or left in it is discarded (`git reset --hard`, `git clean -fd`, `node_modules` kept), so keep no work there.
+- **Local config by default.** With `"configSource": "local"` (what `/forja:setup` writes unless you choose GitHub), `.forja/config.json` and the agent and prompt overrides under `.forja/` are read from your project folder and are never committed (`/.forja/` is in `.git/info/exclude`). Agents work in job worktrees outside the project folder, so they cannot edit them, and the protected paths still stop any PR from adding or changing a repo config.
+- **Merged config for a repo config.** With `"configSource": "repo"`, Forja reads `.forja/config.json` and agent overrides from the merged `forja-main` worktree. A change takes effect after you merge it, never from an open branch. A config file without `configSource` that exists only in `forja-main` is a repo config, so existing setups keep working. `forja-main` is Forja's own: before every fast-forward and every runner cycle (except while a deploy runs) anything changed or left in it is discarded (`git reset --hard`, `git clean -fd`, `node_modules` kept), so keep no work there.
 - **Privacy rules.** `privacy.denyRead` is enforced for Claude agents as a read-deny rule. External vendors cannot be restricted that way, so the same patterns are stated in their prompts. `privacy.promptRules` are added to every agent prompt as hard rules.
 - **Review by a different model.** Reviews prefer a different vendor from the builder, so one model does not grade its own work.
 
@@ -198,10 +199,13 @@ Only logins listed in `approvers` can label issues or run `/approve` and `/redo`
 Check commands run code the builder wrote, with your user rights and your `gh` token. Use a VM, a container or a separate OS account, and a `gh` token scoped to one repository. See the safety model.
 
 **"Forja is not set up in this repo yet" when I run `/forja:start`?**
-No `.forja/config.json` exists for this repo. Run `/forja:setup`, then commit it and merge it to your default branch.
+No `.forja/config.json` exists for this repo. Run `/forja:setup`.
 
 **Why is my config change ignored?**
-The runner reads `.forja/config.json` only from the merged default branch. Merge it first. `/forja:doctor` warns until you do.
+With a repo config (`"configSource": "repo"`) the runner reads `.forja/config.json` only from the merged default branch. Merge it first, or let `/forja:setup` commit and push it for you. `/forja:doctor` warns until it is merged. A local config is read in place and needs no merge. `/forja:doctor` prints which source is active.
+
+**Will Forja put my config on GitHub?**
+Only if you ask. Setup keeps the config on your machine unless you choose GitHub, and then it commits and pushes it for you. Your factories, worktrees and markdown stay local otherwise.
 
 ## Development
 
