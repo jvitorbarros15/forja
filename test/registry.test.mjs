@@ -233,6 +233,17 @@ test('renderAgent throws on empty body', () => {
   assert.throws(() => renderAgent(cfg, mkRole(cfg, '')), /no agent body for spec/);
 });
 
+test('rendered checks tell the agent to run them exactly as written', () => {
+  const cfg = realPlugin(mkCfg());
+  cfg.checks.test = 'npm test';
+  const line = 'Run a check exactly as written above, from your current folder: no cd, pipes, redirects, extra flags or && chains, or it is denied.';
+  assert.ok(renderAgent(cfg, roles(cfg).advisor).body.includes(`- test: npm test\n- ${line}`));
+  cfg.checks.test = '';
+  const none = renderAgent(cfg, roles(cfg).advisor).body;
+  assert.ok(none.includes('- none: you run no commands'));
+  assert.ok(!none.includes(line));
+});
+
 test('rendered checks match what each role may run', () => {
   const cfg = realPlugin(mkCfg());
   Object.assign(cfg.checks, { install: 'make install', typecheck: 'make types', test: 'make test', build: 'make build', deploy: 'make deploy', deployTest: 'make deploy-test' });

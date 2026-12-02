@@ -64,7 +64,7 @@ export function renderAgent(cfg, role, homeDir = os.homedir()) {
   const fill = {
     privacyRules: [...cfg.privacy.promptRules.map((r) => `- ${r}`), ...(cfg.privacy.denyRead.length ? [`- Never read files matching: ${cfg.privacy.denyRead.join(', ')}`] : [])].join('\n'),
     tiers: cfg.tiers.map((t) => `- ${t.id}: ${t.describe} [${t.paths?.length ? `paths: ${t.paths.join(', ')}; ` : ''}approval: ${t.approval}]`).join('\n'),
-    checks: checks.length ? checks.map(([n, c]) => `- ${n}: ${c}`).join('\n') : '- none: you run no commands',
+    checks: checks.length ? [...checks.map(([n, c]) => `- ${n}: ${c}`), '- Run a check exactly as written above, from your current folder: no cd, pipes, redirects, extra flags or && chains, or it is denied.'].join('\n') : '- none: you run no commands',
     commitGuidance: `${cfg.commit.guidance} Subjects must match ${cfg.commit.pattern}`,
     language: cfg.language,
   };
