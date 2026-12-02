@@ -53,6 +53,14 @@ test('bundled skills have LICENSE files and are listed in THIRD_PARTY.md', () =>
   assert.ok(existsSync(join(root, 'skills/forja/SKILL.md')));
 });
 
+test('impeccable is bundled with its Apache license and listed in THIRD_PARTY.md', () => {
+  assert.match(read('skills/impeccable/LICENSE'), /Apache License\s+Version 2\.0, January 2004/);
+  assert.match(read('skills/impeccable/LICENSE'), /END OF TERMS AND CONDITIONS/);
+  assert.match(read('skills/impeccable/SKILL.md'), /^---\r?\nname: impeccable\r?\n[\s\S]*?version: 4\.8\.0/);
+  for (const f of ['critique', 'audit']) assert.ok(existsSync(join(root, `skills/impeccable/reference/${f}.md`)), f);
+  assert.match(read('THIRD_PARTY.md'), /\| impeccable \|[^\n]*Apache-2\.0[^\n]*github\.com\/pbakaus\/impeccable/);
+});
+
 test('every review agent and prompt limits later rounds to the previous findings and their regressions', () => {
   for (const f of ['agents/review-code.md', 'agents/review-ponytail.md', 'agents/review-security.md', 'agents/review-ui.md', 'engine/prompts/code.md', 'engine/prompts/ui.md']) {
     assert.match(read(f), /Later rounds:[^\n]*re-review[^\n]*introduced; never style, naming or taste/, f);

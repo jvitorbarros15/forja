@@ -284,3 +284,44 @@ test('templates leave commit rules to commitGuidance', () => {
   const cfg = realPlugin(mkCfg());
   for (const r of Object.values(roles(cfg))) assert.doesNotMatch(fs.readFileSync(r.template, 'utf8'), /Co-Authored/i, r.name);
 });
+
+test('the UI reviewer inlines impeccable and its critique and audit sections within the Windows command-line budget', () => {
+  const cfg = realPlugin(mkCfg());
+  const role = roles(cfg)['review-ui'];
+  assert.deepEqual(role.skills, ['impeccable']);
+  const { body, skillDirs } = renderAgent(cfg, role, tmp());
+  assert.ok(body.includes('## Skill: impeccable'));
+  assert.ok(body.includes('Core principles:'));
+  assert.ok(!body.includes('version: 4.8.0'));
+  assert.ok(body.includes('## Skill file: impeccable/reference/critique.md#Assessment A: Design Review'));
+  assert.ok(body.includes('Design specificity'));
+  assert.ok(body.includes('#### Cognitive Load Checklist') || body.includes('### Cognitive Load Checklist'));
+  assert.ok(body.includes('Contrast issues'));
+  assert.ok(body.includes('Hard-coded colors'));
+  assert.ok(body.includes('Horizontal scroll'));
+  assert.ok(!body.includes('Performance'));
+  assert.ok(!body.includes('Persona-Based Design Testing'));
+  assert.ok(!body.includes('{{'));
+  assert.deepEqual(skillDirs, [`${cfg.paths.plugin}/skills/impeccable`]);
+  assert.ok(body.length < 28000, `UI review prompt is ${body.length} chars; Windows caps the command line at 32767`);
+});
+
+test('skillFiles resolve only inside the plugin skills folder and need a real section', () => {
+  const cfg = pluginWithoutSkills(mkCfg());
+  write(`${cfg.paths.plugin}/skills/x/a.md`, '# T\nintro\n## One\nfirst\n### Deep\nnested\n## Two\nsecond\n');
+  write(`${cfg.paths.plugin}/outside.md`, 'secret outside');
+  const render = (refs) => {
+    cfg.reviewers.data = { agent: 'review-data.md' };
+    write(`${cfg.paths.main}/review-data.md`, `---\nname: d\nskillFiles: ${refs}\n---\nData reviewer.`);
+    return renderAgent(cfg, roles(cfg)['review-data'], tmp()).body;
+  };
+  const ok = render('x/a.md#One, x/a.md');
+  assert.ok(ok.includes('## Skill file: x/a.md#One\n\n## One\nfirst\n### Deep\nnested'));
+  assert.ok(ok.includes('## Skill file: x/a.md\n\n# T'));
+  assert.ok(!ok.split('## Skill file: x/a.md#One')[1].split('## Skill file: x/a.md\n')[0].includes('second'));
+  assert.throws(() => render('../outside.md'), /outside the plugin skills/);
+  assert.throws(() => render('x/../../outside.md'), /outside the plugin skills/);
+  assert.throws(() => render(`${cfg.paths.plugin}/outside.md`), /outside the plugin skills/);
+  assert.throws(() => render('x/missing.md'), /missing/);
+  assert.throws(() => render('x/a.md#Nope'), /no such section/);
+});

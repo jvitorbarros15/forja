@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { PROTECTED, reviewerAgentPath } from './config.mjs';
 
 const FM = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
@@ -27,6 +28,15 @@ const parse = (text) => {
   return { head, body };
 };
 const skillsOf = (head) => (head.match(/^skills:(.*)$/m)?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const skillFilesOf = (head) => (head.match(/^skillFiles:(.*)$/m)?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const section = (text, title) => {
+  const lines = text.split(/\r?\n/);
+  const level = (l) => l.match(/^(#+)\s/)?.[1].length ?? 0;
+  const at = lines.findIndex((l) => level(l) && l.replace(/^#+\s+/, '').trim() === title);
+  if (at < 0) return null;
+  const end = lines.findIndex((l, i) => i > at && level(l) && level(l) <= level(lines[at]));
+  return lines.slice(at, end < 0 ? undefined : end).join('\n').trim();
+};
 const setChecks = (cfg, names) => names.filter((n) => cfg.checks[n]).map((n) => [n, cfg.checks[n]]);
 
 export function roles(cfg) {
@@ -40,6 +50,7 @@ export function roles(cfg) {
     out[name] = {
       name, slot: def.slot, out: def.out, start: def.start, reviewer: name.startsWith('review-'), template,
       skills: fs.existsSync(template) ? skillsOf(parse(fs.readFileSync(template, 'utf8')).head) : [],
+      skillFiles: fs.existsSync(template) ? skillFilesOf(parse(fs.readFileSync(template, 'utf8')).head) : [],
       checks,
       allow: () => [...(def.base ?? READ), ...extra, ...(def.grant === false ? [] : setChecks(cfg, checks).map(([, c]) => `Bash(${c})`))],
       deny: name === 'builder' ? builderDeny : readOnlyDeny,
@@ -78,5 +89,15 @@ export function renderAgent(cfg, role, homeDir = os.homedir()) {
     const s = fs.readFileSync(`${dir}/SKILL.md`, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
     return `\n\n## Skill: ${k} (its reference files are in ${dir})\n\n${s}`;
   }).join('');
-  return { body: body + text, skillDirs };
+  const root = path.resolve(`${cfg.paths.plugin}/skills`);
+  const files = role.skillFiles.map((ref) => {
+    const [rel, title] = ref.split('#');
+    const file = path.resolve(root, rel);
+    if (path.isAbsolute(rel) || !file.startsWith(root + path.sep) || !fs.existsSync(file)) throw new Error(`skill file ${rel} missing or outside the plugin skills for ${role.name}`);
+    const raw = fs.readFileSync(file, 'utf8').trim();
+    const s = title === undefined ? raw : section(raw, title.trim());
+    if (!s) throw new Error(`skill file ${ref} has no such section for ${role.name}`);
+    return `\n\n## Skill file: ${ref}\n\n${s}`;
+  }).join('');
+  return { body: body + text + files, skillDirs };
 }
