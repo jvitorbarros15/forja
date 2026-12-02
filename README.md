@@ -111,6 +111,7 @@ Reviews run in two passes. `code` and `ui` run first. `ponytail` and `security` 
 ### Named reviewers
 
 - **ponytail** is the code-quality review: is the logic right, is it safe, does it hold under real load, is risky code tested, and is every line needed.
+- **ui** looks at the round's screenshots (390px and 1440px) and applies the bundled [impeccable](https://github.com/pbakaus/impeccable) design skill (design review, cognitive load, accessibility, theming and responsive checks) plus a short critical UX checklist adapted from ui-ux-pro-max (contrast, tap targets, 390px overflow, primary action, consistency). Only visible defects the change causes, or spec misses, can request changes. After its verdict it adds a scored table (0-10 per criterion, with the change since the previous round) in the project language, which the dashboard shows under the job's reviews; the table is informational and never fails a review. This applies to Claude reviewers; other vendors use a plainer prompt with the same table.
 - **goldfish** is a blind check of the spec before any code is built. An external (non-Claude) model configured in `models.goldfish` sees only the spec and the repo, not the issue thread, and tries to break the spec: missed cases, wrong files, criteria that cannot be checked. Without a non-Claude entry in `models.goldfish` (including the default Claude-only setup), goldfish is skipped.
 
 ## Dashboard

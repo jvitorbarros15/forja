@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8 - 2026-12-02
+
+### Added
+
+- UI review uses the impeccable design skill and a critical UX checklist. The bundled impeccable skill (Apache-2.0, credited in THIRD_PARTY.md) supplies the design review, cognitive load, accessibility, theming and responsive criteria, and a short checklist adapted from ui-ux-pro-max covers contrast, tap targets, overflow at 390px, one primary action and consistency. Agent templates can list `skillFiles` (a file or one `#Heading` section of it under the plugin's own `skills/` folder) to inline only the needed parts of a skill.
+- Scored design table in the UI review. After its verdict the reviewer writes a table in the project language with a 0-10 score per criterion (hierarchy, typography, colour and contrast, layout, motion, navigation, mobile, accessibility, brand) and the change since the previous round. The job drawer shows it as a table. It is informational: it never turns PASS into CHANGES.
+
 ## 0.1.7 - 2026-12-02
 
 ### Fixed

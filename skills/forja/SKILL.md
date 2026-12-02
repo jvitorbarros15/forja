@@ -37,7 +37,7 @@ Each tier sets the path rule, the reviews and the approval.
 - `paths` is a hard limit. A build whose diff touches a file outside its tier's `paths` fails.
 - Tiers are ordered. The highest tier is the last one in the array.
 - `describe` text is shown to the spec agent and on the dashboard.
-- A review name ending in `?` (`ui?`) runs only when the builder reports UI changes.
+- A review name ending in `?` (`ui?`) runs only when the builder reports UI changes. The Claude `ui` review applies the bundled impeccable skill and a critical UX checklist to the screenshots, and adds a scored table in the project language that the dashboard shows; the table never changes the verdict.
 - `strongSpec` and `strongApprover` switch the spec and approver to the `specStrong` and `approverStrong` chains.
 
 ## Model chains
