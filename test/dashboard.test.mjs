@@ -186,3 +186,21 @@ test('the drop confirm shows only for open jobs of an issue, opens in place and 
   cancel.props.onclick();
   assert.equal(ctx.dropOpen.has('5'), false);
 });
+
+test('the job drawer renders a review score as a table of text, never raw pipes or HTML', () => {
+  const fn = script.match(/function scoreBox\(sc\)\{[\s\S]*?\n\}\n/)[0];
+  const h = (tag, props, ...kids) => ({ tag, props: props ?? {}, kids: kids.flat(Infinity) });
+  const tree = (el) => (el === null || typeof el !== 'object' ? el : { tag: el.tag, kids: el.kids.map(tree) });
+  const sc = { score: '8.5/10 (+0.5)', head: ['Criterion', 'Score', 'Notes'], rows: [['Hierarchy', '8.5 (+0.5)', '<img src=x onerror=alert(1)>']] };
+  const out = tree(vm.runInNewContext(`${fn}; scoreBox(sc)`, { h, sc }));
+  assert.equal(out.tag, 'div');
+  assert.deepEqual(out.kids[0], { tag: 'p', kids: ['8.5/10 (+0.5)'] });
+  const table = out.kids[1];
+  assert.equal(table.tag, 'table');
+  assert.deepEqual(table.kids[0].kids[0].kids.map(c => [c.tag, c.kids[0]]), [['th', 'Criterion'], ['th', 'Score'], ['th', 'Notes']]);
+  assert.deepEqual(table.kids[1].kids[0].kids.map(c => [c.tag, c.kids[0]]), [['td', 'Hierarchy'], ['td', '8.5 (+0.5)'], ['td', '<img src=x onerror=alert(1)>']]);
+  assert.equal(vm.runInNewContext(`${fn}; scoreBox(null)`, { h }), null);
+  assert.equal(vm.runInNewContext(`${fn}; scoreBox({rows:'x',head:[]})`, { h }), null);
+  assert.doesNotMatch(fn, /innerHTML|insertAdjacentHTML/);
+  assert.match(script, /typeof r==='object'&&r\?scoreBox\(r\.scores\):null/);
+});

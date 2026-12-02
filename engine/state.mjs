@@ -67,6 +67,19 @@ export const findingFiles = (dir, round, match) => {
   return round > 1 && existsSync(prev) ? readdirSync(prev).filter(f => match(f) && !read(`${prev}/${f}`).startsWith('VERDICT: PASS')).map(f => `${prev}/${f}`) : [];
 };
 
+// The owner's scored table in a UI review: the line before the table carries the overall score, the first table row is the header.
+export function scoreTable(text) {
+  const lines = String(text ?? '').split(/\r?\n/).map(l => l.trim()), at = lines.findIndex(l => /^\|.*\|/.test(l));
+  if (at < 1) return null;
+  const rows = [];
+  for (let i = at; i < lines.length && lines[i].startsWith('|'); i++) {
+    const cells = lines[i].replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim().slice(0, 240));
+    if (!cells.every(c => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+  }
+  const score = lines.slice(0, at).findLast(l => /\d\s*\/\s*10/.test(l));
+  return rows.length > 1 ? { score: score?.replace(/^[^:\d]*:\s*/, '').slice(0, 80) ?? '', head: rows[0], rows: rows.slice(1, 13) } : null;
+}
+
 export const field = (text, key) => text.match(new RegExp(`^${key}:[ \\t]*(.*)$`, 'm'))?.[1].trim() || null;
 const ATTRIBUTION = /generated with \[?claude code|^\s*(?:🤖\s*)?co-authored-by:/i;
 export const stripAttribution = text => String(text ?? '').split('\n').filter(l => !ATTRIBUTION.test(l)).join('\n').replace(/\n(?:[ \t]*\n){3,}/g, '\n\n\n').trim();

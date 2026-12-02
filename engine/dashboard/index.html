@@ -276,6 +276,12 @@ textarea.miss,input.miss{border-color:var(--redo);box-shadow:0 0 0 3px var(--red
 .review{border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
 .review .row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:600}
 .review p{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.review .score{overflow-x:auto;margin-top:4px}
+.review .score .sc{font-weight:650;color:var(--ink);margin-bottom:4px}
+.review .score table{width:100%;border-collapse:collapse;font-size:12px}
+.review .score th,.review .score td{text-align:left;vertical-align:top;padding:5px 8px 5px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.review .score th{color:var(--muted);font-weight:600}
+.review .score td:nth-child(2),.review .score th:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}
 details.round{border:1px solid var(--line);border-radius:10px;background:var(--raised)}
 details.round>summary{list-style:none;cursor:pointer;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 12px;font-size:13px;font-weight:600;min-height:40px}
 details.round>summary::-webkit-details-marker{display:none}
@@ -705,6 +711,10 @@ function actBtn(action,jobId,o={}){
   return h('button',{type:'button',class:'btn'+(o.primary?' primary':'')+(o.big?' big':'')+(busy?' sending':''),'data-tone':a.tone,'data-key':o.key||`act:${action}:${jobId}`,disabled:!!o.disabled,title:o.title||null,'aria-busy':busy?'true':null,onclick:e=>send(action,jobId,e.currentTarget)},o.label||t(a.name));
 }
 // Stop and remove: the button opens an inline confirm in the same place; nothing is sent before Confirm.
+function scoreBox(sc){
+  if(!sc||!Array.isArray(sc.rows)||!Array.isArray(sc.head))return null;
+  return h('div',{class:'score'},sc.score?h('p',{class:'sc'},sc.score):null,h('table',null,h('thead',null,h('tr',null,sc.head.map(c=>h('th',null,c)))),h('tbody',null,sc.rows.map(r=>h('tr',null,r.map(c=>h('td',null,c)))))));
+}
 function dropControl(j,inDrawer){
   const id=j.id;if(!num(j.issue)||finished(j))return null;
   const open=dropOpen.has(id),sfx=inDrawer?':d':'',close=()=>{dropOpen.delete(id);sigBoard='';sigDrawer='';render()};
@@ -874,7 +884,7 @@ function openDrawer(id,focus){
         mine.slice(0,5).map(cmdRow)),
       j.triage?h('section',null,h('h3',null,t('ui.sec.triage')),h('p',{class:'summary'},/^\S$/.test(j.triage.tier)&&j.triage.tier!=='?'?[h('span',{class:'tier','data-r':'mid'},j.triage.tier),' '+(j.triage.reason||''),j.triage.bucket==='supervisor'?' '+t('ui.triage.supervisor'):'']:t('ui.triage.none'),h('span',{class:'hint'},' '+t('ui.triage.raiseOnly')+(j.triage.model?` · ${j.triage.model} · ${fmt(j.triage.ms)} ms`:'')))):null,
       workers(j),
-      Object.keys(j.reviews||{}).length?h('section',null,h('h3',null,t('ui.sec.reviews')),h('div',{class:'stack'},Object.entries(j.reviews).map(([k,r])=>{const v=reviewVerdict(r),nt=typeof r==='object'?r?.note:'',o=v==='CHANGES'&&overruled(j);return h('div',{class:'review'},h('div',{class:'row'},h('span',null,reviewName(k)),h('span',{class:'chip '+(o?'OVR':v==='PASS'?'PASS':v==='CHANGES'?'CHANGES':'')},o?t('ui.review.changesOverruled'):VERDICT[v]?t(VERDICT[v]):v||t('ui.verdict.pending'))),nt?h('p',{lang:v==='pending'?null:'en'},nt):null)}))):null,
+      Object.keys(j.reviews||{}).length?h('section',null,h('h3',null,t('ui.sec.reviews')),h('div',{class:'stack'},Object.entries(j.reviews).map(([k,r])=>{const v=reviewVerdict(r),nt=typeof r==='object'?r?.note:'',o=v==='CHANGES'&&overruled(j);return h('div',{class:'review'},h('div',{class:'row'},h('span',null,reviewName(k)),h('span',{class:'chip '+(o?'OVR':v==='PASS'?'PASS':v==='CHANGES'?'CHANGES':'')},o?t('ui.review.changesOverruled'):VERDICT[v]?t(VERDICT[v]):v||t('ui.verdict.pending'))),nt?h('p',{lang:v==='pending'?null:'en'},nt):null,typeof r==='object'&&r?scoreBox(r.scores):null)}))):null,
       (j.files||[]).length?h('section',null,h('h3',null,t('ui.sec.files')),h('table',{class:'files'},h('tbody',null,j.files.map(f=>h('tr',null,h('td',null,pr?h('a',{href:`${REPO}/pull/${pr}/files`,target:'_blank',rel:'noopener'},f.path):f.path),h('td',{class:'n add'},'+'+num(f.add)),h('td',{class:'n del'},'−'+num(f.del))))))):null,
       (j.events||[]).length?h('section',null,h('h3',null,t('ui.sec.history')),h('ul',{class:'timeline'},j.events.map((e,i)=>{const g=i?spanMs(j.events[i-1].at,e.at):0;return h('li',null,h('time',null,hhmm(e.at)),h('span',null,e.text,g>=6e4?h('span',{class:'gap'},'+'+fmtDone(g)):null))}).reverse())):null];
     $('dMeta').replaceChildren(h('b',null,ref(j)),num(j.round)>0?h('span',null,t('ui.round',{n:num(j.round)})):null,tierChip(j));

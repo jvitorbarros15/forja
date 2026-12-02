@@ -9,7 +9,7 @@ import { aliases, t } from './i18n.mjs';
 import { multiVendor, nextRung, parseEntry, pick, quota as readQuota } from './models.mjs';
 import { alive } from './platform.mjs';
 import { roles } from './registry.mjs';
-import { createBoard, field, findingFiles, gh as realGh, locked, paths, read, readCommands, readJson, writeJson } from './state.mjs';
+import { createBoard, field, findingFiles, scoreTable, gh as realGh, locked, paths, read, readCommands, readJson, writeJson } from './state.mjs';
 
 const MIN = 60e3, HOUR = 3600e3, STALE = 2 * HOUR, NO_CI_WAIT = 3 * MIN, CI_MISSING_WAIT = 15 * MIN;
 export const ID_RE = /^(\d{1,9}|[a-z0-9-]{1,40})$/i;
@@ -425,7 +425,8 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
         const reviews = Object.fromEntries(want.map(w => {
           if (!done(w)) return [w, { verdict: 'pending', note: L('note.reviewHeld') }];
           const text = read(`${rd}/review-${w}.md`);
-          return [w, { verdict: verdict(w), note: (text.split('\n').find(l => l.startsWith('- ')) ?? '').slice(2, 240) }];
+          const scores = scoreTable(text);
+          return [w, { verdict: verdict(w), note: (text.split('\n').find(l => l.startsWith('- ')) ?? '').slice(2, 240), ...(scores ? { scores } : {}) }];
         }));
         const bad = want.filter(w => done(w) && reviews[w].verdict !== 'PASS');
         if (!bad.length) return { step: 'approve', set: { stage: 'approve', reviews, running: ['approver'] }, do: [agentDo('approver', approverModel(job, q), job)], event: L('event.approvalStart') };

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadConfig } from '../engine/config.mjs';
-import { bestEffort, createBoard, idsOf, locked, paths, pruneCommands, readCommands, readJson } from '../engine/state.mjs';
+import { bestEffort, createBoard, idsOf, locked, paths, pruneCommands, readCommands, readJson, scoreTable } from '../engine/state.mjs';
 
 const STATE_URL = new URL('../engine/state.mjs', import.meta.url).href;
 const CONFIG_URL = new URL('../engine/config.mjs', import.meta.url).href;
@@ -265,4 +265,20 @@ test('gone is true only for a process known not to exist', { timeout: 60e3 }, as
   assert.equal(gone(dead.pid, at, 'node'), true);
   assert.equal(gone(0, at, 'node'), false);
   assert.equal(gone(process.pid, 0, 'node'), true);
+});
+
+test('scoreTable reads the owner score and table from a UI review and ignores the findings above it', () => {
+  const text = [
+    'VERDICT: CHANGES', 'Reviewer: sonnet', '- home/button: too small. make it 44px.', '',
+    'Nota: 8.5/10 (+0.5)', '| Critério | Nota | Observações |', '|---|---|---|',
+    '| Hierarquia visual | 8.5 (+0.5) | Título claro. |', '| Movimento | - | não avaliável |', '| Marca | 7.0 | <img src=x onerror=alert(1)> |',
+  ].join('\n');
+  const s = scoreTable(text);
+  assert.equal(s.score, '8.5/10 (+0.5)');
+  assert.deepEqual(s.head, ['Critério', 'Nota', 'Observações']);
+  assert.deepEqual(s.rows.map(r => r[0]), ['Hierarquia visual', 'Movimento', 'Marca']);
+  assert.equal(s.rows[2][2], '<img src=x onerror=alert(1)>');
+  assert.equal(scoreTable('VERDICT: PASS\nReviewer: x\n- fine\n'), null);
+  assert.equal(scoreTable('VERDICT: PASS\n- a | b | c\n'), null);
+  assert.equal(scoreTable(text.replace('Nota: 8.5/10 (+0.5)\n', '')).score, '');
 });

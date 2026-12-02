@@ -333,3 +333,21 @@ test('the UI reviewer carries the critical UX checklist', () => {
   for (const rule of ['4.5:1', '44px', '8px between', 'focus ring', '390px', '16px on mobile', 'One clear primary action', 'no emoji as icons', 'Error text next to the field', 'Disabled controls', 'Dark mode']) assert.ok(body.includes(rule), rule);
   assert.ok(body.length < 28000, `UI review prompt is ${body.length} chars`);
 });
+
+test('the UI reviewer is told to add the scored table in the project language without changing the verdict rules', () => {
+  const cfg = realPlugin(mkCfg());
+  cfg.language = 'pt-BR';
+  const role = roles(cfg)['review-ui'];
+  const { body } = renderAgent(cfg, role, tmp());
+  assert.ok(body.includes('scored table for the owner, written in the project language (`pt-BR`'));
+  assert.ok(body.includes('Score: <overall 0-10, one decimal>/10'));
+  assert.ok(body.includes('| <Criterion> | <Score> | <Notes> |'));
+  for (const row of ['visual hierarchy', 'typography', 'colour and contrast', 'layout', 'motion', 'navigation and buttons', 'mobile (the 390px shot)', 'accessibility', 'brand consistency']) assert.ok(body.includes(row), row);
+  assert.ok(body.includes('it never turns PASS into CHANGES'));
+  assert.ok(body.includes('"- page/element: problem. fix."'));
+  assert.ok(body.includes('CHANGES only for visible defects that this change causes'));
+  assert.ok(body.length < 28000, `UI review prompt is ${body.length} chars`);
+  const review = 'Reviewer note\nVERDICT: PASS\nReviewer: sonnet\n\nNota: 8.0/10\n| Critério | Nota | Observações |\n|---|---|---|\n| Layout | 8.0 | ok |\n';
+  assert.ok(role.start.test(review));
+  assert.equal(review.match(/^VERDICT: (\w+)/m)[1], 'PASS');
+});

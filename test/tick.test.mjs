@@ -1198,3 +1198,18 @@ test('a closed job whose issue is reopened and relabeled starts fresh, but not i
   assert.deepEqual([s.issue, s.step, s.set.stage, s.set.round, s.set.pr, s.set.prState, s.set.paused, s.set.note], [15, 'pickup', 'spec', 0, undefined, undefined, false, undefined]);
   assert.deepEqual([s.set.reviews, s.set.workers, s.do[0]], [{}, [], { purge: 15 }]);
 });
+
+test('a UI review with the owner score table keeps its verdict and findings note and stores the table', () => {
+  put(`${J(12)}/round-1/review-code.md`, 'VERDICT: PASS\n- checked: ok\n');
+  put(`${J(12)}/round-1/review-ui.md`, 'VERDICT: PASS\nReviewer: sonnet\n- shop/cart: spacing is tight. add 8px.\n\nScore: 8.5/10 (+0.5)\n| Criterion | Score | Notes |\n|---|---|---|\n| Visual hierarchy | 8.5 (+0.5) | Clear title. |\n| Motion | - | not assessable |\n');
+  const s = T.stepFor(job({ issue: 12, stage: 'review', reviews: { code: { verdict: 'pending' }, ui: { verdict: 'pending' } } }), {});
+  assert.equal(s.step, 'approve');
+  assert.equal(s.set.reviews.ui.verdict, 'PASS');
+  assert.equal(s.set.reviews.ui.note, 'shop/cart: spacing is tight. add 8px.');
+  assert.deepEqual(s.set.reviews.ui.scores, { score: '8.5/10 (+0.5)', head: ['Criterion', 'Score', 'Notes'], rows: [['Visual hierarchy', '8.5 (+0.5)', 'Clear title.'], ['Motion', '-', 'not assessable']] });
+  assert.equal('scores' in s.set.reviews.code, false);
+  put(`${J(12)}/round-1/review-ui.md`, 'VERDICT: CHANGES\n- shop/cart: overflow. fix.\n\nScore: 5.0/10\n| Criterion | Score | Notes |\n|---|---|---|\n| Layout | 5.0 | Overflows. |\n');
+  const back = T.stepFor(job({ issue: 12, stage: 'review', reviews: { code: { verdict: 'pending' }, ui: { verdict: 'pending' } } }), {});
+  assert.equal(back.step, 'rebuild');
+  assert.equal(back.set.reviews.ui.verdict, 'CHANGES');
+});
