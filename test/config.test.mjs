@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULTS, loadConfig, loadProjectConfig, localIgnored, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, loadConfig, loadProjectConfig, localFingerprint, localIgnored, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
@@ -363,4 +363,26 @@ test('a merged config cannot switch the runner to local', () => {
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.configSource, cfg.paths.overrides], ['repo', main.replace(/\\/g, '/')]);
   } finally { cleanup(proj, wt); }
+});
+
+test('localFingerprint covers the local config and every override file, and is null for a repo config', () => {
+  const proj = project({ ...base, configSource: 'local', reviewers: { x: { agent: 'custom/x.md' } } });
+  try {
+    const hash = () => localFingerprint(loadProjectConfig(proj));
+    const first = hash();
+    assert.match(first, /^[0-9a-f]{64}$/);
+    assert.equal(hash(), first);
+    const seen = new Set([first]);
+    for (const [file, text] of [['.forja/agents/builder.md', 'a'], ['.forja/agents/builder.md', 'b'], ['.forja/prompts/build.md', 'c'], ['custom/x.md', 'd']]) {
+      fs.mkdirSync(path.dirname(path.join(proj, file)), { recursive: true });
+      fs.writeFileSync(path.join(proj, file), text);
+      seen.add(hash());
+    }
+    assert.equal(seen.size, 5);
+    fs.rmSync(path.join(proj, '.forja/prompts'), { recursive: true });
+    const before = hash();
+    fs.writeFileSync(path.join(proj, '.forja', 'config.json'), JSON.stringify({ ...base, configSource: 'local', language: 'pt-BR' }));
+    assert.notEqual(localFingerprint(loadProjectConfig(proj)), before);
+    assert.equal(localFingerprint(loadConfig(project(base))), null);
+  } finally { cleanup(proj); }
 });

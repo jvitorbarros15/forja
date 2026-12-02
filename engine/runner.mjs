@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, loadProjectConfig, mainDirOf } from './config.mjs';
+import { ConfigError, loadProjectConfig, localFingerprint, mainDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { logCall } from './models.mjs';
 import { IS_WIN, alive, gone, killTree, notify as platformNotify, spawnDetached } from './platform.mjs';
@@ -375,17 +375,35 @@ export async function cycle(ctx) {
 // One iteration: loads the config afresh (a bad edit must not kill the runner), runs the cycle and writes the heartbeat
 // the dashboard reads for what each job waits on and the vendors' quota.
 export async function runCycle(project, o) {
-  let error = null, t = null;
+  let error = null, t = null, halted = false;
+  const log = o.log ?? ((...a) => console.log(stamp(...a)));
   try {
     // A deploy builds inside forja-main, so it is left alone while one runs.
     try { cleanMain(mainDirOf(project), stateDir(project)); } catch {}
-    t = await cycle(makeCtx(loadProjectConfig(project), o));
+    const cfg = loadProjectConfig(project);
+    if (localChanged(cfg, o.guard)) {
+      halted = true;
+      error = localMsg(cfg.language);
+      log('cycle halted:', error);
+    } else t = await cycle(makeCtx(cfg, o));
   } catch (e) {
     error = e instanceof ConfigError ? e.errors.join('; ').slice(0, 400) : first(e);
-    (o.log ?? ((...a) => console.log(stamp(...a))))('cycle failed:', error);
+    log('cycle failed:', error);
   }
-  if (!o.dry) try { writeJson(`${stateDir(project)}/runner.json`, { pid: process.pid, at: new Date().toISOString(), every: o.every, error, waiting: t?.waiting ?? [], quota: t?.quota ?? {} }); } catch {}
+  if (!o.dry) try { writeJson(`${stateDir(project)}/runner.json`, { pid: process.pid, at: new Date().toISOString(), every: o.every, error, ...(halted ? { halted } : {}), waiting: t?.waiting ?? [], quota: t?.quota ?? {} }); } catch {}
   return { error, t };
+}
+
+// A local config and its overrides are files in the project folder that check commands, which run as the user, could rewrite.
+// The first cycle fingerprints them; when they change later the runner stops advancing work until /forja:start is run again.
+const localMsg = lang => t(lang, 'runner.localChanged');
+
+export function localChanged(cfg, guard) {
+  if (!guard) return false;
+  const now = localFingerprint(cfg);
+  if (guard.hash === undefined) guard.hash = now;
+  else if (now !== null && now !== guard.hash) guard.tripped = true;
+  return !!guard.tripped;
 }
 
 export const argError = (every, only) => (!(every > 0 && Number.isFinite(every)) ? '--every must be a positive number of seconds' : only !== null && !/^\d+$/.test(only) ? '--issue must be an issue number' : null);
@@ -396,7 +414,7 @@ export async function run(argv, o = {}) {
   const every = Number(val('--every', 15)), only = val('--issue', null), logFile = `${stateDir(project)}/logs/agents.log`;
   const badArg = argError(every, only);
   if (badArg) { (o.err ?? console.error)(badArg); return 1; }
-  const base = { gh: o.gh, notify: o.notify, launch: o.launch, dry, once, only: only === null ? null : Number(only), every, mem: {}, pending: new Set() };
+  const base = { gh: o.gh, notify: o.notify, launch: o.launch, dry, once, only: only === null ? null : Number(only), every, mem: {}, pending: new Set(), guard: {} };
 
   if (agent) {
     // An agent process has no console: its lines go to logs/agents.log.

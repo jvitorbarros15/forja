@@ -66,6 +66,7 @@
   "need.mergeBlocked": "Merge blocked: {why}.",
   "need.outsidePaths": "The build changed files its tier does not allow. {why}",
   "action.outsidePaths": "A stronger executor would not fix this. Redo with a note that keeps the change inside the tier's paths, or raise the tier in the spec.",
+  "runner.localChanged": "Local config or overrides changed while running; review them and run /forja:start again",
   "config.notMerged": ".forja/config.json is not in forja-main ({dir}) yet. Commit it and merge it to the default branch: Forja reads a repo config only from the merged branch. To keep the config on this machine instead, set \"configSource\": \"local\" in .forja/config.json.",
   "need.headMoved": "The head of PR #{pr} is not the commit Forja reviewed, so it was not merged.",
   "need.readyTier": "PR #{pr} is ready: checks, reviews, final approval and CI passed. It is tier {tier}, which only goes to main with your Approve.",

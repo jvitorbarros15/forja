@@ -228,7 +228,8 @@ function stopNames(cfg, names, L, log) {
 
 async function start(cfg, o, L, out) {
   const state = cfg.paths.state, pids = readJson(pidsFile(cfg), null), url = () => dashboardUrl(state);
-  const need = ['server', 'runner'].filter(n => !running(pids?.[n]));
+  const halted = !!readJson(`${state}/runner.json`, null)?.halted;
+  const need = ['server', 'runner'].filter(n => !running(pids?.[n]) || (n === 'runner' && halted));
   if (!need.length) {
     out.log(L('cli.alreadyRunning'));
     if (url()) out.log(L('cli.dashboard', { url: url() }));

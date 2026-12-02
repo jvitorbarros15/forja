@@ -365,6 +365,24 @@ test('start restarts only the process that is down', async () => {
   }
 });
 
+test('start restarts a runner that halted on a changed local config', async () => {
+  const { root, project } = mkRepo(), H = harness(), state = `${project}/.forja/state`, launched = [];
+  H.o.launch = (ctx, argv) => { launched.push(argv[0]); return serverOrIdle(ctx, argv); };
+  try {
+    assert.equal(await run(['start', '--project', project], H.o), 0, H.text());
+    const before = readJson(`${state}/pids.json`);
+    put(`${state}/runner.json`, { pid: before.runner.pid, at: new Date().toISOString(), every: 15, error: 'changed', halted: true, waiting: [], quota: {} });
+    assert.equal(await run(['start', '--project', project], harness({ launch: H.o.launch }).o), 0);
+    const after = readJson(`${state}/pids.json`);
+    assert.deepEqual(launched.map(f => f.replaceAll('\\', '/').split('/').pop()), ['server.mjs', 'runner.mjs', 'runner.mjs']);
+    assert.notEqual(after.runner.pid, before.runner.pid);
+    assert.deepEqual(after.server, before.server);
+  } finally {
+    await run(['stop', '--project', project], harness().o);
+    try { rmSync(root, { recursive: true, force: true }); } catch {}
+  }
+});
+
 test('start cleans up what it launched when the server never comes up', async () => {
   const { root, project } = mkRepo(), H = harness({ startWaitMs: 300 }), state = `${project}/.forja/state`, spawned = [];
   H.o.launch = (ctx, argv) => {

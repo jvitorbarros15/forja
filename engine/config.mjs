@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -228,7 +229,25 @@ export function loadProjectConfig(projectDir, { fallback = false, ...opts } = {}
   return loadConfig(projectDir, opts);
 }
 
-const globRe = (g) => {
+// SHA-256 over the local config and every override file the engine reads (agents/, prompts/, reviewer agent files), or null for a
+// repo config. Check commands run as the user and can write these files, so the runner compares it between cycles.
+export function localFingerprint(cfg) {
+  if (cfg.configSource !== 'local') return null;
+  const root = cfg.paths.overrides, files = new Set([`${cfg.paths.project}/.forja/config.json`]);
+  for (const d of ['agents', 'prompts']) {
+    const dir = `${root}/.forja/${d}`;
+    try { for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) if (!e.isDirectory()) files.add(fwd(path.join(e.parentPath ?? e.path, e.name))); } catch {}
+  }
+  for (const r of Object.values(cfg.reviewers ?? {})) { const p = reviewerAgentPath(root, r?.agent); if (p) files.add(p); }
+  const h = createHash('sha256');
+  for (const f of [...files].sort()) {
+    let body; try { body = fs.readFileSync(f); } catch { body = 'missing'; }
+    h.update(`${f}\0`).update(createHash('sha256').update(body).digest()).update('\0');
+  }
+  return h.digest('hex');
+}
+
+const globRe =(g) => {
   let re = '';
   for (let i = 0; i < g.length; i++) {
     const c = g[i];

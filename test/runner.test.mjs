@@ -69,6 +69,46 @@ test('bad config is reported in heartbeat and cycle continues', async () => {
   assert.deepEqual(readJson(E.P.runner).waiting, []);
 });
 
+test('a local config or override that changes while running halts the runner until it is started again', async () => {
+  const E = mkEnv({ ...CONFIG, configSource: 'local' });
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
+  const guard = {}, cycleOf = g => runCycle(E.project, { ...E.opts, every: 15, guard: g });
+  assert.equal((await cycleOf(guard)).error, null);
+  assert.equal((await cycleOf(guard)).error, null);
+  const listed = () => E.calls.filter(a => a[0] === 'issue' && a[1] === 'list').length, before = listed();
+
+  const prompt = `${E.project}/.forja/prompts/build.md`;
+  put(prompt, 'tampered');
+  const halted = await cycleOf(guard);
+  assert.match(halted.error, /Local config or overrides changed while running; review them and run \/forja:start again/);
+  assert.equal(halted.t, null);
+  assert.equal(listed(), before);
+  assert.equal(readJson(E.P.runner).halted, true);
+  assert.match(readJson(E.P.runner).error, /changed while running/);
+  assert.match(E.logs.join('\n'), /cycle halted/);
+
+  rmSync(prompt);
+  assert.match((await cycleOf(guard)).error, /changed while running/);
+  assert.equal(listed(), before);
+
+  assert.equal((await cycleOf({})).error, null);
+  assert.equal(readJson(E.P.runner).halted, undefined);
+  put(`${E.project}/.forja/config.json`, { ...CONFIG, configSource: 'local', language: 'pt-BR' });
+  const g2 = {};
+  assert.equal((await cycleOf(g2)).error, null);
+  put(`${E.project}/.forja/config.json`, { ...CONFIG, configSource: 'local', language: 'en', queue: { max: 2 } });
+  assert.match((await cycleOf(g2)).error, /Local config/);
+});
+
+test('a repo config is not fingerprinted, so a changed project file never halts the runner', async () => {
+  const E = mkEnv();
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
+  const guard = {};
+  assert.equal((await runCycle(E.project, { ...E.opts, guard })).error, null);
+  put(`${E.project}/.forja/prompts/build.md`, 'x');
+  assert.equal((await runCycle(E.project, { ...E.opts, guard })).error, null);
+});
+
 test('a cycle reads the merged config: a changed forja-main is reset first, except while a deploy runs', async () => {
   const E = mkEnv();
   ensureMain(E.cfg);
