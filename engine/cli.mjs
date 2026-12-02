@@ -291,19 +291,30 @@ async function start(cfg, o, L, out) {
 
 const age = ms => (ms < 90e3 ? `${Math.round(ms / 1e3)}s` : ms < 90 * 60e3 ? `${Math.round(ms / 60e3)}m` : `${Math.round(ms / 3600e3)}h`);
 
+// Issue titles, error texts and the like come from GitHub or from repo files, and what a command prints goes into the owner's
+// Claude session: terminal escapes and control characters are removed, a line break becomes a space, and the length is capped.
+const ESCAPES = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/g;
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
+export const clean = (s, max = 200) => {
+  const text = String(s ?? '').replace(ESCAPES, '').replace(UNSAFE, ' ').replace(/ {2,}/g, ' ').trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+};
+const quoted = (s, max) => JSON.stringify(clean(s, max));
+const plain = s => String(s ?? '').replace(ESCAPES, '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => (c === '\n' || c === '\t' ? c : ''));
+
 function status(cfg, L, out) {
   const state = cfg.paths.state, pids = readJson(pidsFile(cfg), null), hb = readJson(`${state}/runner.json`, null), url = dashboardUrl(state);
   if (running(pids?.runner)) out.log(hb ? L('cli.runnerUp', { age: age(Date.now() - Date.parse(hb.at)) }) : L('cli.runnerNoBeat'));
   else out.log(L('cli.runnerDown'));
-  if (hb?.error) out.log(L('cli.runnerError', { why: hb.error }));
+  if (hb?.error) out.log(L('cli.runnerError', { why: quoted(hb.error) }));
   out.log(running(pids?.server) && url ? L('cli.dashboard', { url }) : L('cli.serverDown'));
-  for (const w of hb?.waiting ?? []) out.log(L('cli.waiting', { issue: w.issue, stage: w.stage, on: w.on }));
-  for (const [vendor, q] of Object.entries(hb?.quota ?? {})) out.log(L('cli.quota', { vendor, h5: q.h5, week: q.week, limited: q.limitedUntil ? L('cli.quotaLimited', { until: q.limitedUntil }) : '' }));
+  for (const w of hb?.waiting ?? []) out.log(L('cli.waiting', { issue: clean(w.issue, 12), stage: clean(w.stage, 20), on: clean(w.on, 120) }));
+  for (const [vendor, q] of Object.entries(hb?.quota ?? {})) out.log(L('cli.quota', { vendor: clean(vendor, 20), h5: clean(q.h5, 12), week: clean(q.week, 12), limited: q.limitedUntil ? L('cli.quotaLimited', { until: clean(q.limitedUntil, 40) }) : '' }));
   const jobs = readJson(`${state}/board.json`, { jobs: [] }).jobs, by = {};
   for (const j of jobs) by[j.stage] = (by[j.stage] ?? 0) + 1;
-  out.log(jobs.length ? L('cli.jobs', { summary: Object.entries(by).map(([s, n]) => `${s} ${n}`).join(', ') }) : L('cli.jobsNone'));
+  out.log(jobs.length ? L('cli.jobs', { summary: Object.entries(by).map(([s, n]) => `${clean(s, 20)} ${n}`).join(', ') }) : L('cli.jobsNone'));
   const doc = n => readJson(`${state}/docs/${n}.json`, null);
-  for (const j of jobs.filter(x => ['needs-you', 'failed'].includes(x.stage))) out.log(L('cli.needsYou', { issue: j.issue, stage: j.stage, title: j.title ?? doc(j.issue)?.title ?? '' }));
+  for (const j of jobs.filter(x => ['needs-you', 'failed'].includes(x.stage))) out.log(L('cli.needsYou', { issue: clean(j.issue, 12), stage: j.stage, title: quoted(j.title ?? doc(j.issue)?.title ?? '', 100) }));
   return 0;
 }
 
@@ -381,7 +392,7 @@ async function doctor(project, o, L, out) {
 export async function run(argv, o = {}) {
   const args = [...argv], cmd = args[0], p = args.indexOf('--project');
   const project = fwd(path.resolve(p >= 0 ? args[p + 1] : process.cwd()));
-  const out = { log: o.log ?? console.log, err: o.err ?? console.error };
+  const log = o.log ?? console.log, err = o.err ?? console.error, out = { log: s => log(plain(s)), err: s => err(plain(s)) };
   const lang = (() => { try { return loadProjectConfig(project, { fallback: true }).language; } catch { return 'en'; } })();
   const L = (k, v) => t(lang, k, v);
   if (cmd === 'detect') { out.log(JSON.stringify(await detect(project, o), null, 2)); return 0; }
