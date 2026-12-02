@@ -57,9 +57,9 @@ function harness(extra = {}) {
   return { o, logs, errs, ghCalls, text: () => [...logs, ...errs].join('\n') };
 }
 
-const ANSWERS = { repo: 'o/r', approvers: ['Owner'], language: 'en', vendors: { codex: true }, models: { spec: ['claude:sonnet'] }, checks: { test: 'npm test' }, deployTest: 'npm run deploy:test' };
+const ANSWERS = { configSource: 'repo', repo: 'o/r', approvers: ['Owner'], language: 'en', vendors: { codex: true }, models: { spec: ['claude:sonnet'] }, checks: { test: 'npm test' }, deployTest: 'npm run deploy:test' };
 
-test('init writes minimal config and gitignore line', async () => {
+test('init in repo mode writes a minimal config and the gitignore line', async () => {
   const { project } = mkProject(null), H = harness();
   put(`${project}/.gitignore`, 'node_modules/');
   assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify(ANSWERS), '--no-gh'], H.o), 0);
@@ -107,8 +107,8 @@ test('init reads an answers file and creates the labels', async () => {
   const { root, project } = mkProject(null), H = harness();
   put(`${root}/answers.json`, { repo: 'o/r', approvers: ['Owner'] });
   assert.equal(await run(['init', '--project', project, '--answers-file', `${root}/answers.json`], H.o), 0);
-  assert.deepEqual(readJson(`${project}/.forja/config.json`), { repo: 'o/r', approvers: ['Owner'] });
-  assert.equal(readFileSync(`${project}/.gitignore`, 'utf8'), '.forja/state/\n');
+  assert.deepEqual(readJson(`${project}/.forja/config.json`), { repo: 'o/r', approvers: ['Owner'], configSource: 'local' });
+  assert.equal(existsSync(`${project}/.gitignore`), false);
   assert.deepEqual(H.ghCalls.map(a => a[2]), ['forja', 'forja:spec', 'forja:build', 'forja:review', 'forja:needs-you', 'forja:done']);
   assert.ok(H.ghCalls.every(a => a[0] === 'label' && a[1] === 'create' && a.includes('--force') && a.includes('o/r')));
 });
@@ -299,7 +299,7 @@ test('start, status, stop and doctor say Forja is not set up when no config exis
       H.o.launch = (ctx, argv) => { launched.push(argv); return spawnDetached(process.execPath, idle, { cwd: project }); };
       assert.equal(await run([cmd, '--project', project], H.o), 1, cmd);
       assert.equal(H.errs.length, 1, cmd);
-      assert.equal(H.errs[0], 'Forja is not set up in this repo yet. Run /forja:setup, then commit and merge .forja/config.json to main.');
+      assert.equal(H.errs[0], 'Forja is not set up in this repo yet. Run /forja:setup.');
       assert.doesNotMatch(H.text(), /must be|not valid/);
     }
     assert.equal(launched.length, 0);
@@ -308,18 +308,6 @@ test('start, status, stop and doctor say Forja is not set up when no config exis
     assert.equal(await run(['doctor', '--project', project], H.o), 1);
     assert.match(H.text(), /\[FAIL\] Forja is not set up in this repo yet/);
     assert.doesNotMatch(H.text(), /must be|not valid/);
-  } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
-});
-
-test('the not-set-up message names the repo default branch', async () => {
-  const { root, project } = mkRepo(), H = harness();
-  g(project, 'branch', '-m', 'trunk');
-  g(project, 'push', '-q', '-u', 'origin', 'trunk');
-  g(project, 'remote', 'set-head', 'origin', 'trunk');
-  rmSync(`${project}/.forja`, { recursive: true, force: true });
-  try {
-    assert.equal(await run(['status', '--project', project], H.o), 1);
-    assert.match(H.errs[0], /merge \.forja\/config\.json to trunk\.$/);
   } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
 });
 
@@ -401,3 +389,62 @@ test('init merges the answers onto an existing config', async () => {
   assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify(answers), '--no-gh'], H.o), 0);
   assert.deepEqual(readJson(`${project}/.forja/config.json`), { repo: 'o/r', approvers: ['Owner', 'Two'], checks: { test: 'npm test' }, limits: { rounds: 5 }, models: { spec: ['claude:opus'] } });
 });
+
+const excludeLines = project => readFileSync(`${project}/.git/info/exclude`, 'utf8').split('\n').filter(l => l === '/.forja/');
+const dropConfig = project => {
+  rmSync(`${project}/.forja`, { recursive: true, force: true });
+  g(project, 'rm', '-rq', '--cached', '.forja');
+  g(project, 'commit', '-qm', 'Remove config');
+  g(project, 'push', '-q', 'origin', 'main');
+};
+const rm = root => { try { rmSync(root, { recursive: true, force: true }); } catch {} };
+
+test('init defaults to a local config and excludes .forja once through .git/info/exclude, leaving .gitignore alone', async () => {
+  const { root, project } = mkRepo(), H = harness(), answers = JSON.stringify({ repo: 'o/r', approvers: ['Owner'] });
+  dropConfig(project);
+  try {
+    assert.equal(await run(['init', '--project', project, '--answers', answers, '--no-gh'], H.o), 0);
+    assert.deepEqual(readJson(`${project}/.forja/config.json`), { repo: 'o/r', approvers: ['Owner'], configSource: 'local' });
+    assert.equal(existsSync(`${project}/.gitignore`), false);
+    assert.deepEqual(excludeLines(project), ['/.forja/']);
+    assert.equal(g(project, 'status', '--porcelain').trim(), '');
+    assert.match(H.text(), /info\/exclude/);
+    assert.equal(await run(['init', '--project', project, '--answers', answers, '--no-gh'], harness().o), 0);
+    assert.deepEqual(excludeLines(project), ['/.forja/']);
+  } finally { rm(root); }
+});
+
+test('init writes the exclude of the real git dir from a linked worktree', async () => {
+  const { root, project } = mkRepo(), wt = `${root}/wt`;
+  dropConfig(project);
+  g(project, 'worktree', 'add', '-q', '-b', 'side', wt);
+  try {
+    assert.equal(await run(['init', '--project', wt, '--answers', JSON.stringify({ repo: 'o/r', approvers: ['Owner'] }), '--no-gh'], harness().o), 0);
+    assert.deepEqual(excludeLines(project), ['/.forja/']);
+    assert.equal(existsSync(`${wt}/.git/info/exclude`), false);
+  } finally { rm(root); }
+});
+
+test('doctor reports the active config source', async () => {
+  for (const [config, expected] of [[{ ...CONFIG, configSource: 'local' }, /\[ok\] config source: local \(\.forja\/config\.json, not committed\)/], [CONFIG, /\[ok\] config source: repo \(forja-main\)/]]) {
+    const { root, project } = mkProject(config), H = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+    H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    try {
+      await run(['doctor', '--project', project], H.o);
+      assert.match(H.text(), expected);
+    } finally { rm(root); }
+  }
+});
+
+test('start with a local config needs no merge into forja-main', async () => {
+  const { root, project } = mkRepo(), H = harness(), config = readJson(`${project}/.forja/config.json`);
+  dropConfig(project);
+  put(`${project}/.forja/config.json`, { ...config, configSource: 'local' });
+  H.o.launch = serverOrIdle;
+  try {
+    assert.equal(await run(['start', '--project', project], H.o), 0, H.text());
+    assert.doesNotMatch(H.text(), /not in forja-main/);
+    assert.equal(await run(['stop', '--project', project], harness().o), 0);
+  } finally { rm(root); }
+});
+

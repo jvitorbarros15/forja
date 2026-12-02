@@ -292,3 +292,49 @@ test('vendors.ollama.url must be http or https when ollama is enabled', () => {
     } finally { cleanup(dir); }
   }
 });
+
+test('configSource must be local or repo', () => {
+  for (const [value, ok] of [['local', true], ['repo', true], ['github', false], [true, false], [null, false]]) {
+    const dir = project({ ...base, configSource: value });
+    try {
+      if (ok) assert.equal(loadConfig(dir).configSource, value);
+      else assert.throws(() => loadConfig(dir), (e) => e.errors.some((s) => /configSource/.test(s)), String(value));
+    } finally { cleanup(dir); }
+  }
+});
+
+test('a local config loads from the checkout with no forja-main, and overrides come from the checkout', () => {
+  const proj = project({ ...base, configSource: 'local', language: 'pt-BR' });
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    let cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.configSource, cfg.language, cfg.paths.overrides], ['local', 'pt-BR', proj.replace(/\\/g, '/')]);
+    fs.mkdirSync(main, { recursive: true });
+    cfg = loadProjectConfig(proj);
+    assert.equal(cfg.configSource, 'local');
+    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    assert.equal(loadProjectConfig(proj).repo, 'o/r');
+  } finally { cleanup(proj, wt); }
+});
+
+test('a config without configSource found only in forja-main is a repo config', () => {
+  const proj = project({ ...base, approvers: [] });
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.repo, cfg.configSource, cfg.paths.overrides], ['a/merged', 'repo', main.replace(/\\/g, '/')]);
+    fs.rmSync(`${main}/.forja`, { recursive: true });
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /merge it to the default branch/.test(e.errors[0]));
+  } finally { cleanup(proj, wt); }
+});
+
+test('a merged config cannot switch the runner to local', () => {
+  const proj = project({ ...base, approvers: [] });
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    project({ repo: 'a/merged', approvers: ['me'], configSource: 'local' }, main);
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.configSource, cfg.paths.overrides], ['repo', main.replace(/\\/g, '/')]);
+  } finally { cleanup(proj, wt); }
+});

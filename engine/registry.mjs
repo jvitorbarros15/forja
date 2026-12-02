@@ -30,7 +30,7 @@ const skillsOf = (head) => (head.match(/^skills:(.*)$/m)?.[1] ?? '').split(',').
 const setChecks = (cfg, names) => names.filter((n) => cfg.checks[n]).map((n) => [n, cfg.checks[n]]);
 
 export function roles(cfg) {
-  const { main, plugin } = cfg.paths;
+  const { overrides: main, plugin } = cfg.paths;
   const deny = [...DENY, ...cfg.privacy.denyRead.map((g) => `Read(${g})`)];
   const readOnlyDeny = [...deny, 'Edit(./**)', 'Write(./**)'];
   const builderDeny = [...deny, ...[...PROTECTED, '.git', '.git/**'].flatMap((p) => [`Edit(./${p})`, `Write(./${p})`])];

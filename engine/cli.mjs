@@ -56,10 +56,6 @@ const defaultBranchOf = (project, repo, tryGh) => {
   return BRANCH.test(b) ? b : null;
 };
 const notSetUp = project => !existsSync(`${project}/.forja/config.json`) && !existsSync(`${mainDirOf(project)}/.forja/config.json`);
-const setupHint = (project, o, L) => {
-  const gh = o.gh ?? realGh;
-  return L('cli.notSetUp', { branch: defaultBranchOf(project, repoOf(project), (...a) => { try { return gh(...a); } catch { return ''; } }) ?? 'main' });
-};
 const scopesOf = text => (text.match(/Token scopes:\s*(.+)/)?.[1] ?? '').split(',').map(s => s.replace(/['"\s]/g, '')).filter(s => s && s !== 'none');
 
 async function detect(project, o) {
@@ -111,6 +107,17 @@ const minimal = full => {
   return min;
 };
 
+// The local config is never committed: the rule goes in the repo's own exclude file (the real one, also from a worktree), not in .gitignore.
+function excludeForja(project) {
+  let file;
+  try { file = path.resolve(project, git(project, 'rev-parse', '--git-path', 'info/exclude').trim()); } catch { return false; }
+  const text = read(file);
+  if (text.split(/\r?\n/).some(l => ['.forja', '.forja/'].includes(l.trim().replace(/^\//, '')))) return false;
+  mkdirSync(path.dirname(file), { recursive: true });
+  appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}/.forja/\n`);
+  return true;
+}
+
 function init(project, args, o, L, out) {
   const val = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
   let answers;
@@ -118,9 +125,11 @@ function init(project, args, o, L, out) {
   if (!isObj(answers)) { out.err(L('cli.answersBad', { why: 'not an object' })); return 2; }
   const { cfg: given, bad } = fromAnswers(answers);
   if (bad) { out.err(bad.map(k => L('cli.answersUnknown', { key: k })).join('\n')); return 2; }
-  let existing = {};
-  try { if (existsSync(`${project}/.forja/config.json`)) existing = JSON.parse(readFileSync(`${project}/.forja/config.json`, 'utf8')); } catch (e) { out.err(L('cli.answersBad', { why: first(e) })); return 2; }
-  const min = minimal(merge(isObj(existing) ? existing : {}, given));
+  let existing = {}, hadFile = false;
+  try { if (existsSync(`${project}/.forja/config.json`)) { existing = JSON.parse(readFileSync(`${project}/.forja/config.json`, 'utf8')); hadFile = true; } } catch (e) { out.err(L('cli.answersBad', { why: first(e) })); return 2; }
+  if (!isObj(existing)) existing = {};
+  const configSource = given.configSource ?? existing.configSource ?? (hadFile ? 'repo' : 'local');
+  const min = minimal(merge(existing, { ...given, configSource }));
 
   const tmp = mkdtempSync(`${os.tmpdir()}/forja-init-`);
   let cfg;
@@ -137,10 +146,15 @@ function init(project, args, o, L, out) {
   mkdirSync(`${project}/.forja`, { recursive: true });
   writeFileSync(file, `${JSON.stringify(min, null, 2)}\n`);
   out.log(L('cli.initWrote', { file: fwd(file) }));
-  const ignore = `${project}/.gitignore`, text = read(ignore);
-  if (!text.split(/\r?\n/).some(l => ['.forja/state', '.forja/state/'].includes(l.trim().replace(/^\//, '')))) {
-    appendFileSync(ignore, `${text && !text.endsWith('\n') ? '\n' : ''}.forja/state/\n`);
-    out.log(L('cli.initIgnore'));
+  const local = min.configSource === 'local';
+  if (local) {
+    if (excludeForja(project)) out.log(L('cli.initExclude'));
+  } else {
+    const ignore = `${project}/.gitignore`, text = read(ignore);
+    if (!text.split(/\r?\n/).some(l => ['.forja/state', '.forja/state/'].includes(l.trim().replace(/^\//, '')))) {
+      appendFileSync(ignore, `${text && !text.endsWith('\n') ? '\n' : ''}.forja/state/\n`);
+      out.log(L('cli.initIgnore'));
+    }
   }
   if (args.includes('--no-gh')) { out.log(L('cli.initNoGh')); return 0; }
   const gh = o.gh ?? realGh;
@@ -205,7 +219,7 @@ async function start(cfg, o, L, out) {
     return 0;
   }
   try { ensureMain(cfg); } catch (e) { out.err(L('cli.startFailed', { why: first(e.stderr || e) })); return 1; }
-  // The runner reads config only from forja-main: refuse to start until the config is merged there.
+  // A repo config is read only from forja-main: refuse to start until it is merged there. A local one is read in place.
   try { cfg = loadProjectConfig(cfg.paths.project); } catch (e) { out.err(e instanceof ConfigError ? e.errors.join('\n') : first(e)); return 1; }
   stopNames(cfg, need, L, () => {});
   const launch = o.launch ?? realLaunch, ctx = { cfg, once: false }, proj = cfg.paths.project;
@@ -265,11 +279,12 @@ async function doctor(project, o, L, out) {
   }
 
   let cfg = null;
-  if (notSetUp(project)) add('FAIL', setupHint(project, o, L));
+  if (notSetUp(project)) add('FAIL', L('cli.notSetUp'));
   else try {
     cfg = loadProjectConfig(project, { fallback: true });
     add('ok', L('cli.doctor.config'));
-    if (existsSync(cfg.paths.main) && !existsSync(`${cfg.paths.main}/.forja/config.json`)) add('warn', L('config.notMerged', { dir: cfg.paths.main }));
+    add('ok', L(cfg.configSource === 'local' ? 'cli.doctor.sourceLocal' : 'cli.doctor.sourceRepo'));
+    if (cfg.configSource === 'repo' && existsSync(cfg.paths.main) && !existsSync(`${cfg.paths.main}/.forja/config.json`)) add('warn', L('config.notMerged', { dir: cfg.paths.main }));
     const externalVendor = Object.entries(cfg.vendors).some(([n, v]) => n !== 'claude' && v.enabled);
     if (cfg.goldfish && externalVendor && !cfg.models.goldfish.some(e => !e.startsWith('claude:'))) add('warn', L('cli.doctor.goldfishNoVendor'));
   } catch (e) { add('FAIL', `${L('cli.doctor.configBad')}\n${e instanceof ConfigError ? e.errors.map(x => `  ${x}`).join('\n') : first(e)}`); }
@@ -317,7 +332,7 @@ export async function run(argv, o = {}) {
   if (cmd === 'init') return init(project, args, o, L, out);
   if (cmd === 'doctor') return doctor(project, o, L, out);
   if (!['start', 'stop', 'status'].includes(cmd)) { out.err(L('cli.usage')); return 2; }
-  if (notSetUp(project)) { out.err(setupHint(project, o, L)); return 1; }
+  if (notSetUp(project)) { out.err(L('cli.notSetUp')); return 1; }
   let cfg;
   try { cfg = loadProjectConfig(project, { fallback: true }); } catch (e) { out.err(`${L('cli.doctor.configBad')}\n${e instanceof ConfigError ? e.errors.join('\n') : first(e)}`); return 1; }
   if (cmd === 'start') return start(cfg, o, L, out);

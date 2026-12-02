@@ -6,6 +6,7 @@ import { languages, t } from './i18n.mjs';
 export const PROTECTED = ['.forja/**', '.github/workflows/**', '.claude/**'];
 
 export const DEFAULTS = {
+  configSource: 'repo',
   repo: null,
   approvers: [],
   language: 'en',
@@ -87,6 +88,7 @@ export function reviewerAgentPath(main, p, checkReal = false) {
 
 export function validateConfig(cfg) {
   const errors = [];
+  if (!['local', 'repo'].includes(cfg.configSource)) errors.push('configSource must be "local" or "repo"');
   if (typeof cfg.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) errors.push('repo must be "owner/name"');
   if (!Array.isArray(cfg.approvers) || !cfg.approvers.length || !cfg.approvers.every((a) => typeof a === 'string' && a)) {
     errors.push('approvers must be a non-empty array of logins');
@@ -181,10 +183,12 @@ export function loadConfig(projectDir, { mainDir, pluginRoot } = {}) {
   if (isObj(cfg.reviewers)) for (const k of Object.keys(cfg.reviewers)) cfg.models.review[k] ??= ['claude:sonnet'];
   const errors = validateConfig(cfg);
   if (errors.length) throw new ConfigError(errors);
-  const worktreeRoot = worktreeRootOf(project, cfg.worktreeRoot);
+  if (mainDir) cfg.configSource = 'repo';
+  const worktreeRoot = worktreeRootOf(project, cfg.worktreeRoot), main = `${worktreeRoot}/forja-main`;
   cfg.paths = {
     project,
-    main: `${worktreeRoot}/forja-main`,
+    main,
+    overrides: cfg.configSource === 'local' ? project : main,
     worktreeRoot,
     state: `${project}/.forja/state`,
     plugin: fwd(path.resolve(pluginRoot ?? fileURLToPath(new URL('..', import.meta.url)))),
@@ -192,7 +196,8 @@ export function loadConfig(projectDir, { mainDir, pluginRoot } = {}) {
   return cfg;
 }
 
-// The config every running part of Forja uses is the merged one: forja-main's .forja/config.json, which is what the repo
+// A checkout file with configSource "local" is the config, read in place: it is never committed, and agents work in job
+// worktrees outside the project, so they cannot edit it. Otherwise the config is the merged one: forja-main's .forja/config.json, which is what the repo
 // reviewed and merged. The checkout's own file counts only before forja-main exists (setup, the first start) and where
 // `fallback` is set (doctor, status, stop), which must work before the merge.
 // Where forja-main lives can only come from the checkout's file, read without validation.
@@ -203,6 +208,8 @@ export function mainDirOf(projectDir) {
 }
 
 export function loadProjectConfig(projectDir, { fallback = false, ...opts } = {}) {
+  let own; try { own = JSON.parse(fs.readFileSync(path.join(projectDir, '.forja', 'config.json'), 'utf8')); } catch {}
+  if (own?.configSource === 'local') return loadConfig(projectDir, opts);
   const mainDir = mainDirOf(projectDir), merged = fs.existsSync(`${mainDir}/.forja/config.json`);
   // Once forja-main exists the merged config is the only one: a checkout's own file must not stand in for a merge that has not happened.
   if (!merged && !fallback && fs.existsSync(mainDir)) throw new ConfigError([t('en', 'config.notMerged', { dir: mainDir })]);
