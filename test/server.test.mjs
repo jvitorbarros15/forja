@@ -382,7 +382,8 @@ test('api/runner checks liveness asynchronously, caches within TTL, keeps last v
     if (mode === 'false') return Promise.resolve(false);
     return new Promise(r => setTimeout(() => r(true), 10));
   };
-  await withServer({}, { alive }, async (s, E) => {
+  const noWatch = () => ({ on() {}, close() {} });
+  await withServer({}, { alive, watch: noWatch }, async (s, E) => {
     const t1 = new Date().toISOString();
     put(E.P.runner, { pid: process.pid, at: t1, waiting: [] });
     const [a, b] = await Promise.all([call(s.port, 'GET', '/api/runner'), call(s.port, 'GET', '/api/runner')]);
