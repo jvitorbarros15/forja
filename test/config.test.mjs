@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULTS, loadConfig, loadProjectConfig, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, loadConfig, loadProjectConfig, localIgnored, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
@@ -303,7 +303,7 @@ test('configSource must be local or repo', () => {
   }
 });
 
-test('a local config loads from the checkout with no forja-main, and overrides come from the checkout', () => {
+test('a local config loads from the checkout when forja-main has no config, and overrides come from the checkout', () => {
   const proj = project({ ...base, configSource: 'local', language: 'pt-BR' });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
@@ -312,8 +312,34 @@ test('a local config loads from the checkout with no forja-main, and overrides c
     fs.mkdirSync(main, { recursive: true });
     cfg = loadProjectConfig(proj);
     assert.equal(cfg.configSource, 'local');
+  } finally { cleanup(proj, wt); }
+});
+
+test('a merged config always wins over a local file in the project folder', () => {
+  const proj = project({ ...base, configSource: 'local', language: 'pt-BR' });
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    assert.equal(localIgnored(proj), false);
     project({ repo: 'a/merged', approvers: ['me'] }, main);
-    assert.equal(loadProjectConfig(proj).repo, 'o/r');
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.repo, cfg.configSource, cfg.language, cfg.paths.overrides], ['a/merged', 'repo', 'en', main.replace(/\\/g, '/')]);
+    assert.equal(loadProjectConfig(proj, { fallback: true }).repo, 'a/merged');
+    assert.equal(localIgnored(proj), true);
+    fs.writeFileSync(path.join(proj, '.forja', 'config.json'), '{ not json');
+    assert.equal(loadProjectConfig(proj).repo, 'a/merged');
+    assert.equal(localIgnored(proj), false);
+  } finally { cleanup(proj, wt); }
+});
+
+test('a broken project file errors instead of falling back to forja-main when none is merged', () => {
+  const proj = project(base);
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    fs.mkdirSync(main, { recursive: true });
+    for (const text of ['{ not json', JSON.stringify({ ...base, configSource: 'Local' })]) {
+      fs.writeFileSync(path.join(proj, '.forja', 'config.json'), text);
+      for (const fallback of [false, true]) assert.throws(() => loadProjectConfig(proj, { fallback }), ConfigError, text);
+    }
   } finally { cleanup(proj, wt); }
 });
 

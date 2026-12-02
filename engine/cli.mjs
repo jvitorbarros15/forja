@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ConfigError, DEFAULTS, loadConfig, loadProjectConfig, mainDirOf } from './config.mjs';
+import { ConfigError, DEFAULTS, loadConfig, loadProjectConfig, localIgnored, mainDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { IS_WIN, alive, killOne, killTree } from './platform.mjs';
 import { renderAgent, roles } from './registry.mjs';
@@ -300,6 +300,7 @@ async function doctor(project, o, L, out) {
     cfg = loadProjectConfig(project, { fallback: true });
     add('ok', L('cli.doctor.config'));
     add('ok', L(cfg.configSource === 'local' ? 'cli.doctor.sourceLocal' : 'cli.doctor.sourceRepo'));
+    if (localIgnored(project)) add('warn', L('cli.doctor.localIgnored', { dir: cfg.paths.main }));
     if (cfg.configSource === 'repo' && existsSync(cfg.paths.main) && !existsSync(`${cfg.paths.main}/.forja/config.json`)) add('warn', L('config.notMerged', { dir: cfg.paths.main }));
     const externalVendor = Object.entries(cfg.vendors).some(([n, v]) => n !== 'claude' && v.enabled);
     if (cfg.goldfish && externalVendor && !cfg.models.goldfish.some(e => !e.startsWith('claude:'))) add('warn', L('cli.doctor.goldfishNoVendor'));

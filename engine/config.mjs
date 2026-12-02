@@ -196,10 +196,10 @@ export function loadConfig(projectDir, { mainDir, pluginRoot } = {}) {
   return cfg;
 }
 
-// A checkout file with configSource "local" is the config, read in place: it is never committed, and agents work in job
-// worktrees outside the project, so they cannot edit it. Otherwise the config is the merged one: forja-main's .forja/config.json, which is what the repo
-// reviewed and merged. The checkout's own file counts only before forja-main exists (setup, the first start) and where
-// `fallback` is set (doctor, status, stop), which must work before the merge.
+// The merged config wins: if forja-main has .forja/config.json, that is the config (a repo config), and a project-folder file
+// is ignored, whatever it says. Only when forja-main has none does a project file with configSource "local" count: it is read
+// in place and never committed. Otherwise the checkout's own file counts only before forja-main exists (setup, the first
+// start) and where `fallback` is set (doctor, status, stop), which must work before the merge.
 // Where forja-main lives can only come from the checkout's file, read without validation.
 export function mainDirOf(projectDir) {
   const project = fwd(path.resolve(projectDir));
@@ -207,13 +207,25 @@ export function mainDirOf(projectDir) {
   return `${worktreeRootOf(project, typeof configured === 'string' ? configured : undefined)}/forja-main`;
 }
 
+const mergedFile = (projectDir) => `${mainDirOf(projectDir)}/.forja/config.json`;
+
+// True when a project-folder file asks for a local config but a merged one in forja-main takes precedence.
+export function localIgnored(projectDir) {
+  if (!fs.existsSync(mergedFile(projectDir))) return false;
+  try { return JSON.parse(fs.readFileSync(path.join(projectDir, '.forja', 'config.json'), 'utf8')).configSource === 'local'; } catch { return false; }
+}
+
 export function loadProjectConfig(projectDir, { fallback = false, ...opts } = {}) {
-  let own; try { own = JSON.parse(fs.readFileSync(path.join(projectDir, '.forja', 'config.json'), 'utf8')); } catch {}
-  if (own?.configSource === 'local') return loadConfig(projectDir, opts);
-  const mainDir = mainDirOf(projectDir), merged = fs.existsSync(`${mainDir}/.forja/config.json`);
-  // Once forja-main exists the merged config is the only one: a checkout's own file must not stand in for a merge that has not happened.
-  if (!merged && !fallback && fs.existsSync(mainDir)) throw new ConfigError([t('en', 'config.notMerged', { dir: mainDir })]);
-  return loadConfig(projectDir, merged ? { ...opts, mainDir } : opts);
+  const mainDir = mainDirOf(projectDir);
+  if (fs.existsSync(mergedFile(projectDir))) return loadConfig(projectDir, { ...opts, mainDir });
+  const file = path.join(projectDir, '.forja', 'config.json');
+  let local = false;
+  if (fs.existsSync(file)) {
+    let own; try { own = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new ConfigError([`${fwd(file)} is not valid JSON`]); }
+    local = own?.configSource === 'local';
+  }
+  if (!local && !fallback && fs.existsSync(mainDir)) throw new ConfigError([t('en', 'config.notMerged', { dir: mainDir })]);
+  return loadConfig(projectDir, opts);
 }
 
 const globRe = (g) => {

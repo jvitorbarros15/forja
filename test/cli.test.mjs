@@ -436,6 +436,17 @@ test('doctor reports the active config source', async () => {
   }
 });
 
+test('doctor warns that a local file is ignored once forja-main has a merged config', async () => {
+  const { root, project } = mkProject({ ...CONFIG, configSource: 'local' }), H = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+  H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+  try {
+    put(`${root}/proj-forja-wt/forja-main/.forja/config.json`, CONFIG);
+    await run(['doctor', '--project', project], H.o);
+    assert.match(H.text(), /\[ok\] config source: repo \(forja-main\)/);
+    assert.match(H.text(), /\[warn\] .*local file is ignored/);
+  } finally { rm(root); }
+});
+
 test('start with a local config needs no merge into forja-main', async () => {
   const { root, project } = mkRepo(), H = harness(), config = readJson(`${project}/.forja/config.json`);
   dropConfig(project);

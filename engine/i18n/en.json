@@ -235,6 +235,7 @@
   "cli.doctor.config": ".forja/config.json is valid",
   "cli.doctor.sourceLocal": "config source: local (.forja/config.json, not committed)",
   "cli.doctor.sourceRepo": "config source: repo (forja-main)",
+  "cli.doctor.localIgnored": ".forja/config.json here says \"configSource\": \"local\" but forja-main ({dir}) has a merged config, so the local file is ignored. Delete it, or remove the merged config from the default branch to use it.",
   "cli.doctor.configBad": "The configuration is not valid:",
   "cli.doctor.goldfishNoVendor": "goldfish is enabled, but models.goldfish has no non-Claude entry; the blind check will be skipped until you add an external vendor (such as codex or gemini) or set goldfish: false",
   "cli.doctor.claude": "claude CLI found ({bin})",
