@@ -137,7 +137,7 @@ export async function serve(cfg, o = {}) {
   }
 
   const queueIds = () => { const q = rj(P.queue, []); return Array.isArray(q) ? q.filter(n => Number.isInteger(n) && n > 0) : []; };
-  const factoryIssues = () => new Set(rj(P.board, { jobs: [] }).jobs.filter(j => Number.isInteger(Number(j.issue)) && !['merged', 'deployed', 'dropped'].includes(j.stage)).map(j => Number(j.issue)));
+  const factoryIssues = () => new Set(rj(P.board, { jobs: [] }).jobs.filter(j => Number.isInteger(Number(j.issue)) && !['merged', 'deployed', 'dropped', 'closed'].includes(j.stage)).map(j => Number(j.issue)));
   const inFactory = i => i.labels.some(l => l === cfg.intakeLabel || l.startsWith('forja:'));
 
   let list = { at: 0, byNum: new Map() }, listing = null;

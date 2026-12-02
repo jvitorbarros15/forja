@@ -1109,3 +1109,92 @@ test('a merged job with the label back is still left alone', () => {
   const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 39, title: 'x', updatedAt: later(60e3), labels: [{ name: 'forja' }] }]) : 'owner\n');
   assert.deepEqual(createTick(C.cfg, { gh }).tick({ dryRun: true }).steps, []);
 });
+
+const closedGh = ({ open = [], state = 'CLOSED', pr = 'OPEN' }, calls = []) => (...a) => {
+  calls.push(a);
+  if (a[0] === 'issue' && a[1] === 'list') return JSON.stringify(open);
+  if (a[0] === 'issue' && a[1] === 'view') return JSON.stringify({ state });
+  if (a[0] === 'pr' && a[1] === 'view') return JSON.stringify({ state: pr, statusCheckRollup: [], comments: [], headRefOid: HEAD });
+  return 'owner\n';
+};
+
+test('an issue closed outside Forja ends a needs-you job: processes stopped, worktree and own PR removed, stage closed, no label edits', () => {
+  const C = mkEnv(CLAUDE_ONLY), calls = [];
+  mkdirSync(C.WT(5), { recursive: true });
+  put(C.P.board, { jobs: [job({ issue: 5, stage: 'needs-you', pr: 9, prState: 'open', note: 'checks failed with every executor' })] });
+  put(C.P.commands, []);
+  const r = createTick(C.cfg, { gh: closedGh({}, calls) }).tick({ dryRun: true });
+  const [s] = r.steps;
+  assert.equal(r.steps.length, 1);
+  assert.deepEqual([s.issue, s.step, s.after, s.set.stage, s.set.running, s.event], [5, 'closed', true, 'closed', [], t('en', 'event.closedOutside')]);
+  assert.equal(t('en', 'event.closedOutside'), 'Issue closed outside Forja; job closed');
+  assert.equal(s.do.length, 3);
+  assert.deepEqual(s.do[0], { stop: 5 });
+  assert.match(sh(s.do[1]), /call\.mjs.* cleanup 5$/);
+  assert.deepEqual(s.do[2].run, ['gh', 'pr', 'close', '9', '-R', 'o/r', '--delete-branch', '--comment', t('en', 'comment.closed')]);
+  assert.deepEqual(r.waiting, []);
+  assert.equal(calls.filter(c => c[0] === 'issue' && c[1] === 'view').length, 1);
+  assert.deepEqual(calls.filter(c => c[0] === 'issue' && c[1] === 'edit'), []);
+});
+
+test('a closed job is terminal like a dropped one: no steps, no labels, commands refused', () => {
+  const C = mkEnv(CLAUDE_ONLY), calls = [], T = createTick(C.cfg, { gh: closedGh({}, calls) }), closed = job({ issue: 6, stage: 'closed', pr: 9, prState: 'open' });
+  assert.equal(T.stepFor(closed, {}), null);
+  commands(C, [{ jobId: '6', action: 'drop' }, { jobId: '6', action: 'approve' }]);
+  assert.deepEqual(T.commandSteps({ jobs: [closed] }, {}).map(s => [s.step, s.note]), [['refuse', t('en', 'refuse.dropped')], ['refuse', t('en', 'refuse.dropped')]]);
+  T.setJob(6, { stage: 'build' });
+  calls.length = 0;
+  T.setJob(6, { stage: 'closed' });
+  assert.deepEqual(calls, []);
+  put(C.P.board, { jobs: [closed] });
+  put(C.P.commands, []);
+  const r = T.tick({ dryRun: true });
+  assert.deepEqual([r.steps, r.waiting, calls.filter(c => c[1] === 'view')], [[], [], []]);
+});
+
+test('a closed issue whose own PR was merged keeps the merged path, and a merged PR found fresh is never closed', () => {
+  const C = mkEnv(CLAUDE_ONLY), calls = [];
+  put(C.P.board, { jobs: [job({ issue: 7, stage: 'needs-you', pr: 9, prState: 'open' }), job({ issue: 8, stage: 'build', pr: 10, prState: 'open' })] });
+  put(C.P.commands, []);
+  const r = createTick(C.cfg, { gh: closedGh({ pr: 'MERGED' }, calls) }).tick({ dryRun: true });
+  assert.deepEqual(r.steps.map(s => [s.issue, s.step]), [[7, 'merged'], [8, 'build']]);
+  assert.equal(r.steps[0].set.stage, 'merged');
+  assert.equal(calls.filter(c => c[0] === 'issue' && c[1] === 'view').length, 0);
+});
+
+test('an issue still open that only lost the label is not closed, and an unconfirmed or failing lookup closes nothing', () => {
+  const C = mkEnv(CLAUDE_ONLY), calls = [];
+  put(C.P.board, { jobs: [job({ issue: 9, stage: 'needs-you', note: 'x' })] });
+  put(C.P.commands, []);
+  const open = [{ number: 9, title: 'x', updatedAt: past, labels: [{ name: 'bug' }] }];
+  const a = createTick(C.cfg, { gh: closedGh({ open }, calls) }).tick({ dryRun: true });
+  assert.deepEqual([a.steps.map(s => s.step).includes('closed'), calls.filter(c => c[1] === 'view').length], [false, 0]);
+  const b = createTick(C.cfg, { gh: closedGh({ state: 'OPEN' }) }).tick({ dryRun: true });
+  assert.equal(b.steps.some(s => s.step === 'closed'), false);
+  const c = createTick(C.cfg, { gh: (...x) => { if (x[0] === 'issue' && x[1] === 'view') throw new Error('offline'); return closedGh({})(...x); } }).tick({ dryRun: true });
+  assert.equal(c.steps.some(s => s.step === 'closed'), false);
+});
+
+test('a job already finished or dropped is never checked for a closed issue, and a full 500-issue page checks nothing', () => {
+  const C = mkEnv(CLAUDE_ONLY), calls = [];
+  put(C.P.board, { jobs: [job({ issue: 10, stage: 'merged' }), job({ issue: 11, stage: 'deployed' }), job({ issue: 12, stage: 'dropped' }), job({ issue: 13, stage: 'closed' })] });
+  put(C.P.commands, []);
+  createTick(C.cfg, { gh: closedGh({}, calls) }).tick({ dryRun: true });
+  assert.equal(calls.filter(c => c[1] === 'view').length, 0);
+  put(C.P.board, { jobs: [job({ issue: 14, stage: 'build', running: ['builder'] })] });
+  const open = Array.from({ length: 500 }, (_, i) => ({ number: 1000 + i, title: 'x', updatedAt: past, labels: [] }));
+  const r = createTick(C.cfg, { gh: closedGh({ open }, calls) }).tick({ dryRun: true });
+  assert.equal(calls.filter(c => c[1] === 'view').length, 0);
+  assert.equal(r.steps.some(s => s.step === 'closed'), false);
+});
+
+test('a closed job whose issue is reopened and relabeled starts fresh, but not in the cycle where the label is merely still there', () => {
+  const C = mkEnv(CLAUDE_ONLY), closedAt = '2026-06-01T00:00:00.000Z';
+  put(C.P.board, { jobs: [job({ issue: 15, stage: 'closed', updatedAt: closedAt, pr: 9, prState: 'open', ci: 'fail', reviews: R, workers: [{ id: 'x' }], paused: true, approved: true, note: 'old', tier: 'C' })] });
+  put(C.P.commands, []);
+  const listed = updatedAt => (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 15, title: 'Again', updatedAt, labels: [{ name: 'forja' }] }]) : a[0] === 'api' ? 'owner\n' : '');
+  assert.deepEqual(createTick(C.cfg, { gh: listed('2026-05-31T00:00:00.000Z') }).tick({ dryRun: true }).steps, []);
+  const [s] = createTick(C.cfg, { gh: listed('2026-06-02T00:00:00.000Z') }).tick({ dryRun: true }).steps;
+  assert.deepEqual([s.issue, s.step, s.set.stage, s.set.round, s.set.pr, s.set.prState, s.set.paused, s.set.note], [15, 'pickup', 'spec', 0, undefined, undefined, false, undefined]);
+  assert.deepEqual([s.set.reviews, s.set.workers, s.do[0]], [{}, [], { purge: 15 }]);
+});

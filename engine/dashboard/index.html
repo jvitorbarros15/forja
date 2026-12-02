@@ -620,8 +620,9 @@ const flashes=new Map(),sending=new Set();
 const withId=d=>({...d,id:d.issue?String(d.issue):String(d.id)});
 const ref=j=>num(j.issue)?`#${num(j.issue)}`:num(j.pr)?`PR #${num(j.pr)}`:t('ui.noIssue');
 const tierOf=j=>RANK[j.tier]!==undefined?j.tier:'';
-const finished=j=>['merged','deployed','dropped'].includes(j.stage);
+const finished=j=>['merged','deployed','dropped','closed'].includes(j.stage);
 const dropped=j=>j.stage==='dropped';
+const ended=j=>j.stage==='dropped'||j.stage==='closed';
 const stopped=j=>['needs-you','failed'].includes(j.stage);
 const jobStart=j=>(j.events||[])[0]?.at||'';
 const jobSpan=j=>{const ev=j.events||[];return ev.length>1?spanMs(ev[0].at,ev.at(-1).at):0};
@@ -633,7 +634,7 @@ const tokTotal=j=>j.tokens&&Number.isFinite(Number(j.tokens.total))?j.tokens.tot
 // A stopped job carries its own reason; any other stage never shows a stale stop note.
 const needFor=j=>stopped(j)?(j.need||{why:j.note||t('ui.noReason'),action:'',buttons:['approve','redo']}):null;
 const stepIdx=j=>{
-  if(dropped(j))return -1;if(j.stage==='deployed')return 6;if(j.stage==='merged')return 4;if(j.stage==='pr')return 4;if(j.stage==='approve')return 3;
+  if(ended(j))return -1;if(j.stage==='deployed')return 6;if(j.stage==='merged')return 4;if(j.stage==='pr')return 4;if(j.stage==='approve')return 3;
   if(stopped(j))return j.pr?4:!num(j.round)?0:Object.keys(j.reviews||{}).length?2:1;
   return Math.max(0,STAGES.indexOf(j.stage));
 };
@@ -650,6 +651,7 @@ function statusOf(j){
   if(j.paused)return {kind:'pause',text:t('ui.state.paused')};
   if(need)return {kind:'need',text:need.why};
   if(j.stage==='dropped')return {kind:'done',text:t('ui.state.removedFull')};
+  if(j.stage==='closed')return {kind:'done',text:t('ui.state.closedFull')};
   if(j.stage==='deployed')return {kind:'done',text:t('ui.state.live')+(jobSpan(j)?' · '+t('ui.state.tookIn',{d:fmtDone(jobSpan(j))}):'')};
   if(j.stage==='merged')return {kind:'done',text:t('ui.state.merged')+(jobSpan(j)?' · '+t('ui.state.tookIn',{d:fmtDone(jobSpan(j))}):'')};
   if(ws.length)return {kind:'run',since:ws[0].startedAt,text:`${mName(ws[0].model)} · ${roleName(ws[0].role)}${ws.length>1?` (+${ws.length-1})`:''}`};
@@ -787,14 +789,14 @@ function renderDeploy(){
 function section(cls,title,count,...kids){return h('section',{class:'sec '+cls},h('header',null,h('h2',null,title),h('span',{class:'count'+(cls==='need'&&count?' hot':'')},count)),kids)}
 function doneRow(j){
   const waiting=j.stage==='merged';
-  return h('button',{type:'button',class:'drow','data-key':'done:'+j.id,onclick:()=>openDrawer(j.id,true)},h('span',{class:'id'},ref(j)),h('span',{class:'t'},j.title||''),h('span',{class:'s'+(waiting?' wait':dropped(j)?' gone':'')},waiting?t('ui.state.mergedShort'):dropped(j)?t('ui.state.removed'):t('ui.state.live'),jobSpan(j)&&!dropped(j)?' · '+fmtDone(jobSpan(j)):'',tokTotal(j)?` · ${compact(tokTotal(j))} ${t('ui.tokens')}`:''));
+  return h('button',{type:'button',class:'drow','data-key':'done:'+j.id,onclick:()=>openDrawer(j.id,true)},h('span',{class:'id'},ref(j)),h('span',{class:'t'},j.title||''),h('span',{class:'s'+(waiting?' wait':ended(j)?' gone':'')},waiting?t('ui.state.mergedShort'):j.stage==='closed'?t('ui.state.closed'):dropped(j)?t('ui.state.removed'):t('ui.state.live'),jobSpan(j)&&!ended(j)?' · '+fmtDone(jobSpan(j)):'',tokTotal(j)?` · ${compact(tokTotal(j))} ${t('ui.tokens')}`:''));
 }
 function renderBoard(){
   const list=jobs.filter(passes),filtering=!!(q||tierF||stageF);
   const needs=list.filter(needFor).sort((a,b)=>String(a.updatedAt).localeCompare(String(b.updatedAt)));
   const active=list.filter(j=>!finished(j)&&!needFor(j)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const day=Date.now()-864e5,allDone=showAll||stageF==='done';
-  const done=list.filter(j=>j.stage==='merged'||(j.stage==='deployed'&&(allDone||ms(j.updatedAt)>day))||(dropped(j)&&allDone)).sort((a,b)=>ms(b.updatedAt)-ms(a.updatedAt));
+  const done=list.filter(j=>j.stage==='merged'||(j.stage==='deployed'&&(allDone||ms(j.updatedAt)>day))||(ended(j)&&allDone)).sort((a,b)=>ms(b.updatedAt)-ms(a.updatedAt));
   order=[...needs,...active,...done].map(j=>j.id);
   const nNeed=jobs.filter(needFor).length;
   document.title=(nNeed?`(${nNeed}) `:'')+'Forja';
@@ -859,7 +861,7 @@ function openDrawer(id,focus){
       h('div',{class:'links'},issue?h('a',{href:`${REPO}/issues/${issue}`,target:'_blank',rel:'noopener'},t('ui.link.issue',{n:issue})):null,pr?[h('a',{href:`${REPO}/pull/${pr}`,target:'_blank',rel:'noopener'},t('ui.link.pr',{n:pr})),h('a',{href:`${REPO}/pull/${pr}/files`,target:'_blank',rel:'noopener'},t('ui.link.diff'))]:null,j.branch&&!pr?h('a',{href:`${REPO}/compare/${CFG.defaultBranch}...${encodeURIComponent(j.branch)}`,target:'_blank',rel:'noopener'},t('ui.link.compare')):null),
       h('section',null,h('h3',null,t('ui.sec.stage')),h('ol',{class:'stepper'},STAGES.map((k,i)=>h('li',{class:i<n?'done':i===n&&n<6?(stopped(j)?'stop':'now'):'','aria-current':i===n&&n<6?'step':null},t(STEP[k]))))),
       j.summary?h('section',null,h('h3',null,t('ui.sec.summary')),h('p',{class:'summary'},j.summary)):null,
-      dropped(j)?null:h('section',{class:'actions'},h('h3',null,t('ui.sec.controls')),
+      ended(j)?null:h('section',{class:'actions'},h('h3',null,t('ui.sec.controls')),
         h('div',{class:'btns'},
           canDeploy?actBtn('deploy',id,{primary:ds?.primary==='deploy',disabled:depBusy,key:'d:deploy'}):null,
           canDeploy?actBtn('deploy-test',id,{label:t('ui.dep.testNoPublish'),disabled:depBusy,key:'d:test'}):null,

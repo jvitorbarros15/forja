@@ -138,23 +138,38 @@ test('Stop and remove: a button on every open card and in the drawer controls, w
   assert.match(fn, /actBtn\('drop',id,\{primary:true,label:t\('ui\.drop\.yes'\)/);
   assert.match(fn, /t\('ui\.cancel'\)/);
   assert.match(fn, /if\(!num\(j\.issue\)\|\|finished\(j\)\)return null/);
-  assert.match(script, /dropped\(j\)\?null:h\('section',\{class:'actions'\}/);
+  assert.match(script, /ended\(j\)\?null:h\('section',\{class:'actions'\}/);
   assert.match(script, /dropOpen\.has\(id\)\?null:dropControl\(j,true\)/);
   assert.match(script, /drop\?h\('div',\{class:'cact'\},drop\):null/);
   assert.match(script, /inDrawer\?null:dropControl\(j,false\)/);
-  assert.match(script, /dropped\(j\)\)return -1/);
-  assert.match(script, /\(dropped\(j\)&&allDone\)/);
+  assert.match(script, /ended\(j\)\)return -1/);
+  assert.match(script, /\(ended\(j\)&&allDone\)/);
   assert.match(script, /t\('ui\.state\.removed'\)/);
   assert.equal(en['ui.drop.confirm'], 'Stop this job, close its PR and remove it from Forja? The issue stays open.');
   assert.equal(en['ui.act.drop'], 'Stop and remove');
   assert.equal(en['ui.state.removed'], 'Removed');
 });
 
+test('a job closed outside Forja shows a Closed chip under Done, ends the stepper and has no controls', () => {
+  const row = script.match(/function doneRow\(j\)\{[\s\S]*?\n\}\n/)[0], state = script.match(/function statusOf\(j\)\{[\s\S]*?\n\}\n/)[0];
+  const h = (tag, props, ...kids) => ({ tag, props: props ?? {}, kids: kids.flat(9) });
+  const ctx = { h, t: k => k, ref: () => '#5', openDrawer() {}, jobSpan: () => 0, tokTotal: () => 0, fmtDone: String, compact: String, ended: j => ['dropped', 'closed'].includes(j.stage), dropped: j => j.stage === 'dropped' };
+  const chip = j => vm.runInNewContext(`${row}; doneRow(j)`, { ...ctx, j }).kids[2];
+  assert.deepEqual([chip({ id: '5', stage: 'closed' }).props.class, chip({ id: '5', stage: 'closed' }).kids[0]], ['s gone', 'ui.state.closed']);
+  assert.equal(chip({ id: '5', stage: 'dropped' }).kids[0], 'ui.state.removed');
+  assert.equal(vm.runInNewContext(`${state}; statusOf(j)`, { j: { stage: 'closed' }, t: k => k, needFor: () => null, running: () => [] }).text, 'ui.state.closedFull');
+  assert.match(script, /const finished=j=>\['merged','deployed','dropped','closed'\]/);
+  assert.match(script, /\(ended\(j\)&&allDone\)/);
+  assert.match(script, /ended\(j\)\?null:h\('section',\{class:'actions'\}/);
+  assert.equal(en['ui.state.closed'], 'Closed');
+  assert.equal(ptBR['ui.state.closed'], 'Fechado');
+});
+
 test('the drop confirm shows only for open jobs of an issue, opens in place and sends nothing before Confirm', () => {
   const fn = script.match(/function dropControl\(j,inDrawer\)\{[\s\S]*?\n\}\n/)[0];
   const tree = (el) => (el === null || typeof el !== 'object' ? el : { tag: el.tag, props: el.props, kids: el.kids.flat(9).map(tree) });
   const h = (tag, props, ...kids) => ({ tag, props: props ?? {}, kids });
-  const ctx = { dropOpen: new Set(), sigBoard: '', sigDrawer: '', num: Number, finished: j => ['merged', 'deployed', 'dropped'].includes(j.stage), t: k => k, h, render() {}, actBtn: (a, id, o) => ({ tag: 'actBtn', props: { a, id, ...o }, kids: [] }), document: { querySelector: () => null }, CSS: { escape: x => x } };
+  const ctx = { dropOpen: new Set(), sigBoard: '', sigDrawer: '', num: Number, finished: j => ['merged', 'deployed', 'dropped', 'closed'].includes(j.stage), t: k => k, h, render() {}, actBtn: (a, id, o) => ({ tag: 'actBtn', props: { a, id, ...o }, kids: [] }), document: { querySelector: () => null }, CSS: { escape: x => x } };
   const call = j => vm.runInNewContext(`${fn}; dropControl(j, false)`, { ...ctx, j });
   assert.equal(call({ id: '5', issue: 5, stage: 'merged' }), null);
   assert.equal(call({ id: '5', issue: 5, stage: 'dropped' }), null);

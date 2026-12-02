@@ -90,7 +90,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
   const bg = (...a) => ({ bg: call(...a) });
   const protectedOf = id => field(read(`${J(id)}/build.md`), 'Protected') === 'yes';
 
-  const LABEL = { spec: 'forja:spec', build: 'forja:build', review: 'forja:review', approve: 'forja:review', pr: 'forja:review', merged: 'forja:review', 'needs-you': 'forja:needs-you', failed: 'forja:needs-you', deployed: 'forja:done', dropped: null };
+  const LABEL = { spec: 'forja:spec', build: 'forja:build', review: 'forja:review', approve: 'forja:review', pr: 'forja:review', merged: 'forja:review', 'needs-you': 'forja:needs-you', failed: 'forja:needs-you', deployed: 'forja:done', dropped: null, closed: null };
   const labelOf = stage => (stage === 'merged' && !cfg.checks.deploy ? 'forja:done' : LABEL[stage]);
   // The repo may be public: comments carry fixed sentences, never error text.
   const COMMENT = {
@@ -494,17 +494,18 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
   const ownLabels = n => {
     try { return JSON.parse(gh('issue', 'view', String(n), '-R', R, '--json', 'labels')).labels.map(l => l.name).filter(l => l === cfg.intakeLabel || l.startsWith('forja:')); } catch { return [cfg.intakeLabel]; }
   };
-  const drop = job => {
-    const n = String(job.issue), labels = ownLabels(n);
+  // `outside` is a job whose issue was closed on GitHub by someone else: the same cleanup, but the issue needs no label edits.
+  const drop = (job, outside = false) => {
+    const n = String(job.issue), labels = outside ? [] : ownLabels(n);
     return {
-      step: 'drop', after: true, set: { stage: 'dropped', running: [], paused: false, retryAt: null, stepFails: null },
+      step: outside ? 'closed' : 'drop', after: true, set: { stage: outside ? 'closed' : 'dropped', running: [], paused: false, retryAt: null, stepFails: null },
       do: [
         { stop: job.issue },
         ...(existsSync(WT(n)) ? [{ run: call('cleanup', n) }] : []),
-        ...(job.pr && !['closed', 'merged'].includes(job.prState) ? [{ run: ['gh', 'pr', 'close', String(job.pr), '-R', R, '--delete-branch', '--comment', L('comment.dropped')] }] : []),
+        ...(job.pr && !['closed', 'merged'].includes(job.prState) ? [{ run: ['gh', 'pr', 'close', String(job.pr), '-R', R, '--delete-branch', '--comment', L(outside ? 'comment.closed' : 'comment.dropped')] }] : []),
         ...(labels.length ? [{ run: ['gh', 'issue', 'edit', n, '-R', R, ...labels.flatMap(l => ['--remove-label', l])] }] : []),
       ],
-      event: L('event.droppedByOwner'),
+      event: L(outside ? 'event.closedOutside' : 'event.droppedByOwner'),
     };
   };
   const RESTART = Object.fromEntries(['pr', 'prState', 'ci', 'prCmd', 'prCmdAt', 'prHead', 'prHeadAt', 'branch', 'tier', 'executor', 'entry', 'approved', 'ciWaited', 'cleanedAt', 'stepRetry', 'agentRetry', 'limitWaits', 'specRevised', 'triage', 'note'].map(k => [k, undefined]));
@@ -526,7 +527,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       else if (c.action === 'deploy') s = deployAll(b);
       else if (c.action === 'deploy-test') s = deployTestStep(c.jobId);
       else if (!job) s = refuse(L('refuse.noJob'));
-      else if (job.stage === 'dropped') s = refuse(L('refuse.dropped'));
+      else if (['dropped', 'closed'].includes(job.stage)) s = refuse(L('refuse.dropped'));
       else if (c.action === 'drop') s = ['merged', 'deployed'].includes(job.stage) ? refuse(L('refuse.dropFinished')) : drop(job);
       else if (c.action === 'approve') s = ['needs-you', 'pr', 'failed'].includes(job.stage) ? approve(job) : refuse(L('refuse.approveStage', { stage: job.stage }));
       else if (c.action === 'redo') s = !c.note?.trim() ? refuse(L('refuse.redoNote')) : ['merged', 'deployed'].includes(job.stage) ? refuse(L('refuse.alreadyMerged')) : busyJob(job) ? refuse(L('refuse.busy')) : redo(job, c.note.trim(), q);
@@ -555,8 +556,8 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
     const open = listed.filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
     for (const i of open) {
       const prior = b.jobs.find(j => j.issue === i.number);
-      // A dropped job starts over only for a label added after the drop; the same cycle's leftover label never restarts it.
-      if ((prior && !(prior.stage === 'dropped' && i.updatedAt && Date.parse(i.updatedAt) > Date.parse(prior.updatedAt))) || (only && i.number !== only)) continue;
+      // A dropped or closed job starts over only for a label added after the drop; the same cycle's leftover label never restarts it.
+      if ((prior && !(['dropped', 'closed'].includes(prior.stage) && i.updatedAt && Date.parse(i.updatedAt) > Date.parse(prior.updatedAt))) || (only && i.number !== only)) continue;
       const known = seen[i.number];
       if (known && i.updatedAt && known.updatedAt === i.updatedAt) { kept[i.number] = known; ignored.push({ issue: i.number, labeledBy: known.labeledBy }); continue; }
       const by = gh('api', `repos/${R}/issues/${i.number}/events`, '--paginate', '--jq', `.[]|select(.event=="labeled" and .label.name==${label})|.actor.login`).trim().split('\n').at(-1);
@@ -567,10 +568,24 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
 
     if (!dryRun && !only && JSON.stringify(kept) !== JSON.stringify(seen)) writeJson(P.ignored, kept);
 
+    // A job whose issue is no longer open may have been closed by the owner (a PR of their own with "Closes #n"). One issue view per
+    // such job confirms it, and a merged PR of the job itself stays on Forja's own merged path. With 500 issues listed, a missing
+    // one may just be beyond the limit, so nothing is closed then.
+    const openNums = new Set(listed.map(i => i.number)), closedNow = new Set();
+    for (const job of listed.length >= 500 ? [] : b.jobs) {
+      if (['merged', 'deployed', 'dropped', 'closed'].includes(job.stage) || openNums.has(job.issue) || commanded.has(job.issue) || (only && job.issue !== only)) continue;
+      try {
+        if (job.pr && !syncedOk.includes(job)) { syncPr(job); syncedOk.push(job); }
+        if (job.prState === 'merged' || JSON.parse(gh('issue', 'view', String(job.issue), '-R', R, '--json', 'state')).state !== 'CLOSED') continue;
+      } catch { continue; }
+      closedNow.add(job.issue);
+      steps.push({ issue: job.issue, ...drop(job, true) });
+    }
+
     const deploys = [];
     for (const job of b.jobs) {
       if (only && job.issue !== only) continue;
-      if (job.paused || commanded.has(job.issue) || job.stage === 'deployed') continue;
+      if (job.paused || commanded.has(job.issue) || closedNow.has(job.issue) || job.stage === 'deployed') continue;
       if (syncFailed.has(job.issue)) { waiting.push({ issue: job.issue, stage: job.stage, on: `error: ${syncFailed.get(job.issue)}` }); continue; }
       let s;
       try { s = stepFor(job, q); } catch (e) { waiting.push({ issue: job.issue, stage: job.stage, on: `error: ${String(e?.message ?? e).split('\n')[0]}` }); continue; }
