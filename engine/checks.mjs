@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { PROTECTED, globMatch, tierOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { IS_WIN, killTree } from './platform.mjs';
-import { field, git, paths, read, readJson } from './state.mjs';
+import { field, git, paths, read, readJson, stripAttribution } from './state.mjs';
 import { effectiveTier } from './tick.mjs';
 import { tail } from './vendors/proc.mjs';
 import { dirty, expand, linked, sh } from './worktree.mjs';
@@ -105,7 +105,7 @@ export async function check(cfg, n, exec, round, failed = '') {
   }
   let commit = '-';
   if (!notes) {
-    const msg = field(spec, 'COMMIT');
+    const msg = stripAttribution(field(spec, 'COMMIT'));
     if (!new RegExp(cfg.commit.pattern).test(msg ?? '')) notes = L('check.badCommit', { pattern: cfg.commit.pattern, subject: msg });
     else {
       git(wt, 'add', '-A', ...(linked(wt) ? ['--', '.', ':(exclude)node_modules'] : []));

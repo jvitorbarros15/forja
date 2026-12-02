@@ -68,6 +68,8 @@ export const findingFiles = (dir, round, match) => {
 };
 
 export const field = (text, key) => text.match(new RegExp(`^${key}:[ \\t]*(.*)$`, 'm'))?.[1].trim() || null;
+const ATTRIBUTION = /generated with \[?claude code|^\s*(?:🤖\s*)?co-authored-by:/i;
+export const stripAttribution = text => String(text ?? '').split('\n').filter(l => !ATTRIBUTION.test(l)).join('\n').replace(/\n(?:[ \t]*\n){3,}/g, '\n\n\n').trim();
 const run = (cmd, a) => execFileSync(cmd, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256e6 });
 export const gh = (...a) => run('gh', a);
 export const git = (cwd, ...a) => run('git', ['-c', 'safe.directory=*', '-C', cwd, ...a]);

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { t } from './i18n.mjs';
 import { parseEntry } from './models.mjs';
-import { bestEffort, gh as realGh, field, git, locked, paths, pruneCommands, read, readCommands, readJson, writeJson } from './state.mjs';
+import { bestEffort, gh as realGh, field, git, locked, paths, pruneCommands, read, readCommands, readJson, stripAttribution, writeJson } from './state.mjs';
 import { createTick } from './tick.mjs';
 import { tail } from './vendors/proc.mjs';
 import { ensureMain, expand, removeJob, sh } from './worktree.mjs';
@@ -30,13 +30,13 @@ export function pr(cfg, n, { gh = realGh } = {}) {
   const P = paths(cfg), dir = P.jobs(n), d = read(`${dir}/decision.md`), spec = read(`${dir}/spec.md`), branch = field(spec, 'BRANCH'), wt = P.wt(n);
   // Only an APPROVE decision carries PR text; an ESCALATE or absent file falls back to the spec and default body.
   const approved = /^APPROVE[ \t]*\r?\n/.test(d);
-  const title = approved ? field(d, 'PR title') : field(spec, 'COMMIT'), summary = approved ? d.match(/^PR body:[ \t]*([\s\S]*?)^Reason:/m)?.[1].trim() : t(cfg.language, 'pr.defaultBody');
+  const title = stripAttribution(approved ? field(d, 'PR title') : field(spec, 'COMMIT')), summary = approved ? d.match(/^PR body:[ \t]*([\s\S]*?)^Reason:/m)?.[1].trim() : t(cfg.language, 'pr.defaultBody');
   if (!new RegExp(cfg.commit.pattern).test(title ?? '') || !summary) throw new Error('decision.md needs a commit-style PR title and a PR body');
   if (!new RegExp(`^forja/${n}-[a-z0-9-]+$`).test(branch ?? '') || git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').trim() !== branch) throw new Error(`BRANCH in spec.md (${branch}) is not a forja/${n}-… branch checked out in the worktree`);
   git(wt, 'push', '-q', '-u', 'origin', branch);
   const open = JSON.parse(gh('pr', 'list', '-R', cfg.repo, '--head', branch, '--state', 'open', '--json', 'number'));
   if (open.length) return open[0].number;
-  const body = cfg.pr.bodyTemplate.replace(/\{(issue|summary)\}/g, (m, k) => (k === 'issue' ? String(n) : summary));
+  const body = stripAttribution(cfg.pr.bodyTemplate.replace(/\{(issue|summary)\}/g, (m, k) => (k === 'issue' ? String(n) : summary)));
   return Number(gh('pr', 'create', '-R', cfg.repo, '--base', cfg.defaultBranch, '--head', branch, '--title', title, '--body', body).trim().match(/\/pull\/(\d+)/)[1]);
 }
 

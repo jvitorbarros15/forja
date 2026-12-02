@@ -11,7 +11,7 @@ import { loadConfig } from '../engine/config.mjs';
 import { build, goldfish, review } from '../engine/external.mjs';
 import { quota } from '../engine/models.mjs';
 import { ciLog, deploy, deployTest, pr, runDeploy } from '../engine/ship.mjs';
-import { paths } from '../engine/state.mjs';
+import { paths, stripAttribution } from '../engine/state.mjs';
 import { effectiveTier } from '../engine/tick.mjs';
 import { triage } from '../engine/triage.mjs';
 import { cleanMain, ensureMain, removeJob, setupJob } from '../engine/worktree.mjs';
@@ -461,6 +461,18 @@ test('pr falls back to spec COMMIT and default body when decision.md is ESCALATE
   const create = seen.find(a => a[1] === 'create');
   assert.equal(create[create.indexOf('--title') + 1], 'Add job 52');
   assert.equal(create[create.indexOf('--body') + 1], 'Closes #52\n\nBuilt by Forja; approved by the owner after the checks passed.');
+});
+
+test('pr and commit messages drop Claude Code attribution lines and collapse the blank lines left behind', () => {
+  const E = mkEnv({ pr: { bodyTemplate: 'Closes #{issue}\n\n{summary}' } }), wt = job(E, 53), seen = [];
+  put(`${wt}/src/a.js`, 'export const a = 2;\n');
+  g(wt, 'commit', '-qam', 'Add job 53');
+  put(`${E.J(53)}/decision.md`, 'APPROVE\nTier: B\nPR title: Add widget\nPR body: Adds the widget.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n\n\nSecond line.\nReason: looks fine\n');
+  const gh = (...a) => { seen.push(a); return a[0] === 'pr' && a[1] === 'list' ? '[]' : 'https://github.com/o/r/pull/16\n'; };
+  assert.equal(pr(E.cfg, 53, { gh }), 16);
+  const create = seen.find(a => a[1] === 'create');
+  assert.equal(create[create.indexOf('--body') + 1], 'Closes #53\n\nAdds the widget.\n\n\nSecond line.');
+  assert.equal(stripAttribution('Add job 53\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>'), 'Add job 53');
 });
 
 test('setupJob on a reused worktree re-runs checks.install only when merged main changed dependency files', () => {
