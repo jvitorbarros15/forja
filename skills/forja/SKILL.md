@@ -71,12 +71,12 @@ Chains are ordered lists of `vendor:model`. The first usable entry wins. Other v
 {
   "vendors": {
     "codex": { "enabled": true, "bin": "codex" },
-    "ollama": { "enabled": true, "url": "http://127.0.0.1:11434", "triageModel": "qwen2.5-coder" }
+    "ollama": { "enabled": true, "url": "http://127.0.0.1:11434", "triageModel": "qwen2.5:3b" }
   }
 }
 ```
 
-All vendors are off by default. Ollama triage can only raise a tier, never lower it.
+All vendors are off by default. Ollama triage can only raise a tier, never lower it. A small instruct model is enough (`qwen2.5:3b`, or `qwen2.5:7b` on 16 GB or more); `/forja:setup` recommends one from `detect`'s `machine` block and asks before any `ollama pull`, and `/forja:doctor` warns when `triageModel` is not in `ollama list`.
 
 ## Reviewers (custom review kinds)
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9 - 2026-12-02
+
+### Added
+
+- Setup recommends a local Ollama triage model. `detect` now reports the machine (RAM, platform and architecture, Apple Silicon, NVIDIA VRAM when `nvidia-smi` answers) and the models installed in Ollama, then proposes options for that machine: an installed chat model (the smallest is recommended; embedding models are skipped), a light pull (`qwen2.5:3b`, about 1.9 GB, from 8 GB of RAM), a better pull (`qwen2.5:7b`, about 4.7 GB, from 16 GB of RAM or 8 GB of VRAM) or skip. `/forja:setup` offers it in Customize and as an optional extra in Quick setup, asks for a separate confirmation with the download size before it runs `ollama pull`, and then enables triage with the chosen model. Triage can still only raise a tier.
+- `/forja:doctor` checks that the configured `triageModel` is in `ollama list` and warns with the exact `ollama pull` command when it is not.
+
 ## 0.1.8 - 2026-12-02
 
 ### Added

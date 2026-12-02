@@ -62,7 +62,7 @@ Required:
 Optional:
 
 - `codex` or `gemini` CLIs, for reviews and builds by other vendors. `agy` (Antigravity CLI, Gemini models) is an option used by the Clareia example only
-- Ollama, for local triage
+- Ollama, for local triage. `/forja:setup` reads your RAM and GPU, lists the models you already have and recommends a small one (about 3B on 8 GB of RAM, about 7B with 16 GB or an 8 GB GPU), and runs `ollama pull` only after you confirm the download size
 - Playwright with Chromium, for UI screenshots and the `ui` review
 
 Vendors are off until you enable them in `.forja/config.json`. Forja works with Claude alone.
@@ -184,6 +184,9 @@ The skill that documents every key, with examples for tiers, chains, reviewers, 
 
 **Does Forja need anything besides Claude?**
 No. Other vendors (`codex`, `gemini`, `agy`, Ollama) are off until you enable them. Forja runs on Claude alone.
+
+**Which Ollama model should I use for triage?**
+Triage only reads an issue and answers with a short JSON object, so a small instruct model is enough. `/forja:setup` recommends `qwen2.5:3b` (about 1.9 GB, alternative `llama3.2:3b`) on machines with 8 GB of RAM or more, and `qwen2.5:7b` (about 4.7 GB) with 16 GB of RAM or an NVIDIA GPU with 8 GB of VRAM. A model you already have is offered first. Sizes are approximate. Setup never downloads anything without asking, and `/forja:doctor` warns with the exact `ollama pull` command if the chosen model is missing. Triage can only raise a tier, never lower it.
 
 **Can it merge without me?**
 Only on a tier you set to `approval: "auto"` that lists `paths`, once CI is green. A diff that touches `.forja/**`, `.github/workflows/**` or `.claude/**` always waits for you.
