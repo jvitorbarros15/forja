@@ -356,6 +356,10 @@ async function doctor(project, o, L, out) {
       ok(!!w && (/[\\/]/.test(w) ? existsSync(path.resolve(project, w)) : which(w, env, bins)), L('cli.doctor.check', { name, word: w }), L('cli.doctor.checkMissing', { name, word: w }));
     }
     for (const [name, v] of Object.entries(cfg.vendors)) {
+      if (name === 'ollama' && v.enabled && v.triageModel) {
+        const have = parseOllamaList(execOf(o, env)('ollama', ['list'])).some(m => m.name === v.triageModel || m.name === `${v.triageModel}:latest`);
+        add(have ? 'ok' : 'warn', L(have ? 'cli.doctor.triageModel' : 'cli.doctor.triageModelMissing', { model: v.triageModel }));
+      }
       if (!v.enabled || name === 'ollama') continue;
       const bin = v.bin ?? name;
       ok(!!resolveBin(bin, project, env), L('cli.doctor.vendor', { name, bin }), L('cli.doctor.vendorMissing', { name, bin }));

@@ -617,3 +617,16 @@ test('detect reads nvidia VRAM and skips ollama list when ollama is absent', asy
   assert.deepEqual(d.ollama, { models: [], recommend: [{ kind: 'skip', tag: null }] });
   assert.deepEqual(calls, ['nvidia-smi']);
 });
+
+test('doctor checks the ollama triage model against ollama list', async () => {
+  const cfg = tag => ({ ...CONFIG, vendors: { ollama: { enabled: true, triageModel: tag } } });
+  const level = async (tag, list) => {
+    const { project } = mkProject(cfg(tag)), H = harness({ exec: () => list });
+    H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    await run(['doctor', '--project', project], H.o);
+    return H.logs.find(l => l.includes('triage model') || l.includes('ollama pull'));
+  };
+  assert.match(await level('llama3.2:3b', LIST), /^\[ok\] triage model llama3\.2:3b is installed/);
+  assert.match(await level('qwen2.5:3b', LIST), /^\[warn\] .*run: ollama pull qwen2\.5:3b$/);
+  assert.match(await level('qwen2.5:3b', ''), /^\[warn\] .*run: ollama pull qwen2\.5:3b$/);
+});

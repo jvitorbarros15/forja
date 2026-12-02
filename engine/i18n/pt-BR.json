@@ -255,6 +255,8 @@
   "cli.doctor.checkMissing": "checks.{name}: {word} não foi encontrado no PATH nem em node_modules/.bin",
   "cli.doctor.vendor": "vendor {name}: {bin} encontrado",
   "cli.doctor.vendorMissing": "o vendor {name} está ativo mas {bin} não foi encontrado",
+  "cli.doctor.triageModel": "modelo de triagem {model} instalado no Ollama",
+  "cli.doctor.triageModelMissing": "modelo de triagem {model} não encontrado em `ollama list`; rode: ollama pull {model}",
   "cli.doctor.skills": "templates de agentes e skills resolvem ({n} papéis)",
   "cli.doctor.skillsBad": "um template de agente ou skill não resolve: {why}",
   "cli.doctor.playwright": "Playwright chromium está instalado",
