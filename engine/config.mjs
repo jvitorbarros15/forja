@@ -172,7 +172,7 @@ const worktreeRootOf = (project, configured) => (configured
   ? fwd(path.resolve(project, configured))
   : `${fwd(path.dirname(project))}/${path.basename(project)}-forja-wt`);
 
-export function loadConfig(projectDir, { mainDir, pluginRoot } = {}) {
+export function loadConfig(projectDir, { mainDir, pluginRoot, worktreeRoot: pinnedRoot } = {}) {
   const project = fwd(path.resolve(projectDir));
   const file = path.join(mainDir ?? projectDir, '.forja', 'config.json');
   let user = {};
@@ -185,7 +185,7 @@ export function loadConfig(projectDir, { mainDir, pluginRoot } = {}) {
   const errors = validateConfig(cfg);
   if (errors.length) throw new ConfigError(errors);
   if (mainDir) cfg.configSource = 'repo';
-  const worktreeRoot = worktreeRootOf(project, cfg.worktreeRoot), main = `${worktreeRoot}/forja-main`;
+  const worktreeRoot = pinnedRoot ?? worktreeRootOf(project, cfg.worktreeRoot), main = `${worktreeRoot}/forja-main`;
   cfg.paths = {
     project,
     main,
@@ -201,12 +201,10 @@ export function loadConfig(projectDir, { mainDir, pluginRoot } = {}) {
 // is ignored, whatever it says. Only when forja-main has none does a project file with configSource "local" count: it is read
 // in place and never committed. Otherwise the checkout's own file counts only before forja-main exists (setup, the first
 // start) and where `fallback` is set (doctor, status, stop), which must work before the merge.
-// Where forja-main lives can only come from the checkout's file, read without validation.
-export function mainDirOf(projectDir) {
-  const project = fwd(path.resolve(projectDir));
-  let configured; try { configured = JSON.parse(fs.readFileSync(path.join(project, '.forja', 'config.json'), 'utf8')).worktreeRoot; } catch {}
-  return `${worktreeRootOf(project, typeof configured === 'string' ? configured : undefined)}/forja-main`;
-}
+// Where forja-main lives is derived from the project path alone, never from a config file: a checked-out branch carries its own
+// .forja/config.json and must not be able to point the merged-config lookup somewhere else. A project-folder "worktreeRoot"
+// therefore only applies to a local config, and a merged config's is ignored.
+export const mainDirOf = (projectDir) => `${worktreeRootOf(fwd(path.resolve(projectDir)))}/forja-main`;
 
 const mergedFile = (projectDir) => `${mainDirOf(projectDir)}/.forja/config.json`;
 
@@ -218,7 +216,7 @@ export function localIgnored(projectDir) {
 
 export function loadProjectConfig(projectDir, { fallback = false, ...opts } = {}) {
   const mainDir = mainDirOf(projectDir);
-  if (fs.existsSync(mergedFile(projectDir))) return loadConfig(projectDir, { ...opts, mainDir });
+  if (fs.existsSync(mergedFile(projectDir))) return loadConfig(projectDir, { ...opts, mainDir, worktreeRoot: path.posix.dirname(mainDir) });
   const file = path.join(projectDir, '.forja', 'config.json');
   let local = false;
   if (fs.existsSync(file)) {

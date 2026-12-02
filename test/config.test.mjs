@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULTS, loadConfig, loadProjectConfig, localFingerprint, localIgnored, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, loadConfig, loadProjectConfig, localFingerprint, localIgnored, mainDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
@@ -235,11 +235,32 @@ test('once forja-main exists without a config, loadProjectConfig is an error tha
   } finally { cleanup(proj, wt); }
 });
 
-test('loadProjectConfig finds forja-main under a worktreeRoot the checkout sets', () => {
-  const proj = project({ ...base, worktreeRoot: '../elsewhere' }), root = `${path.dirname(proj)}/elsewhere`;
+test('a worktreeRoot in the project file cannot move the merged config', () => {
+  const proj = project({ ...base, configSource: 'repo', worktreeRoot: '../elsewhere', approvers: ['attacker'] });
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`, other = `${path.dirname(proj)}/elsewhere`;
   try {
-    project({ repo: 'a/merged', approvers: ['me'], worktreeRoot: '../elsewhere' }, `${root}/forja-main`);
-    assert.equal(loadProjectConfig(proj).repo, 'a/merged');
+    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.repo, cfg.approvers, cfg.configSource, cfg.paths.main], ['a/merged', ['me'], 'repo', main.replace(/\\/g, '/')]);
+    assert.equal(mainDirOf(proj), main.replace(/\\/g, '/'));
+  } finally { cleanup(proj, wt, other); }
+});
+
+test('a worktreeRoot in the merged config does not move forja-main from where the config was found', () => {
+  const proj = project(base);
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    project({ repo: 'a/merged', approvers: ['me'], worktreeRoot: '../elsewhere' }, main);
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.paths.worktreeRoot, cfg.paths.main], [wt.replace(/\\/g, '/'), main.replace(/\\/g, '/')]);
+  } finally { cleanup(proj, wt); }
+});
+
+test('a local config may still set worktreeRoot when no merged config exists', () => {
+  const proj = project({ ...base, configSource: 'local', worktreeRoot: '../elsewhere' }), root = `${path.dirname(proj)}/elsewhere`;
+  try {
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.configSource, cfg.paths.worktreeRoot], ['local', root.replace(/\\/g, '/')]);
   } finally { cleanup(proj, root); }
 });
 
