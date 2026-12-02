@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.2 - 2026-12-02
+
+### Added
+
+- Local config mode, now the default: `.forja/config.json` stays on your machine, is never committed, and is excluded through `.git/info/exclude`. Agent and prompt overrides under `.forja/` are read from the project folder too.
+- `configSource` config key (`local` or `repo`). A config file without it that exists only in `forja-main` keeps working as a repo config.
+- `/forja:setup` can commit and push the config for you when you choose to keep it on GitHub, and `/forja:doctor` shows which config source is active.
+
+### Changed
+
+- The not-set-up message no longer tells you to merge the config.
+
 ## 0.1.1 - 2026-12-02
 
 ### Fixed
