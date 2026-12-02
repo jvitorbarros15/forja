@@ -448,3 +448,51 @@ test('start with a local config needs no merge into forja-main', async () => {
   } finally { rm(root); }
 });
 
+const repoInit = async (project, extra = []) => {
+  const H = harness(), answers = { repo: 'o/r', approvers: ['Owner'], configSource: 'repo' };
+  return { code: await run(['init', '--project', project, '--answers', JSON.stringify(answers), '--no-gh', ...extra], H.o), H };
+};
+
+test('init --commit in repo mode commits the config and the gitignore and pushes the default branch', async () => {
+  const { root, project } = mkRepo(), origin = `${root}/origin.git`;
+  dropConfig(project);
+  try {
+    const { code, H } = await repoInit(project, ['--commit']);
+    assert.equal(code, 0, H.text());
+    assert.equal(g(project, 'log', '-1', '--format=%s').trim(), 'Add Forja config');
+    assert.doesNotMatch(g(project, 'log', '-1', '--format=%B'), /Co-Authored-By/i);
+    assert.deepEqual(g(project, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), ['.forja/config.json', '.gitignore']);
+    assert.equal(g(origin, 'rev-parse', 'main').trim(), g(project, 'rev-parse', 'HEAD').trim());
+    assert.match(H.text(), /pushed it to main/);
+  } finally { rm(root); }
+});
+
+test('init --commit off the default branch commits there and says to merge it, without pushing', async () => {
+  const { root, project } = mkRepo(), origin = `${root}/origin.git`;
+  dropConfig(project);
+  g(project, 'checkout', '-qb', 'feature');
+  const before = g(origin, 'rev-parse', 'main').trim();
+  try {
+    const { code, H } = await repoInit(project, ['--commit']);
+    assert.equal(code, 0, H.text());
+    assert.equal(g(project, 'log', '-1', '--format=%s').trim(), 'Add Forja config');
+    assert.equal(g(origin, 'rev-parse', 'main').trim(), before);
+    assert.match(H.text(), /Committed the config on feature\. Merge it to main/);
+  } finally { rm(root); }
+});
+
+test('init in repo mode without --commit commits nothing, and --commit is ignored for a local config', async () => {
+  const { root, project } = mkRepo();
+  dropConfig(project);
+  const head = g(project, 'rev-parse', 'HEAD').trim();
+  try {
+    assert.equal((await repoInit(project)).code, 0);
+    assert.equal(g(project, 'rev-parse', 'HEAD').trim(), head);
+    assert.equal(readFileSync(`${project}/.gitignore`, 'utf8'), '.forja/state/\n');
+    rmSync(`${project}/.forja`, { recursive: true, force: true });
+    const H = harness();
+    assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify({ repo: 'o/r', approvers: ['Owner'] }), '--no-gh', '--commit'], H.o), 0);
+    assert.equal(g(project, 'rev-parse', 'HEAD').trim(), head);
+    assert.match(H.text(), /Skipped --commit/);
+  } finally { rm(root); }
+});

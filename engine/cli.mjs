@@ -118,6 +118,20 @@ function excludeForja(project) {
   return true;
 }
 
+function commitConfig(project, cfg, L, out) {
+  const files = ['.forja/config.json', ...(existsSync(`${project}/.gitignore`) ? ['.gitignore'] : [])];
+  try {
+    git(project, 'add', '--', ...files);
+    if (!git(project, 'status', '--porcelain', '--', ...files).trim()) { out.log(L('cli.initNothingToCommit')); return true; }
+    git(project, 'commit', '-m', 'Add Forja config', '--', ...files);
+  } catch (e) { out.err(L('cli.initCommitFail', { why: first(e.stderr || e) })); return false; }
+  const branch = git(project, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+  if (branch !== cfg.defaultBranch) { out.log(L('cli.initCommittedBranch', { branch, default: cfg.defaultBranch })); return true; }
+  try { git(project, 'push', 'origin', `HEAD:${cfg.defaultBranch}`); } catch (e) { out.err(L('cli.initPushFail', { why: first(e.stderr || e) })); return false; }
+  out.log(L('cli.initPushed', { branch: cfg.defaultBranch }));
+  return true;
+}
+
 function init(project, args, o, L, out) {
   const val = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
   let answers;
@@ -146,15 +160,17 @@ function init(project, args, o, L, out) {
   mkdirSync(`${project}/.forja`, { recursive: true });
   writeFileSync(file, `${JSON.stringify(min, null, 2)}\n`);
   out.log(L('cli.initWrote', { file: fwd(file) }));
-  const local = min.configSource === 'local';
+  const local = min.configSource === 'local', commit = args.includes('--commit');
   if (local) {
     if (excludeForja(project)) out.log(L('cli.initExclude'));
+    if (commit) out.log(L('cli.initCommitLocal'));
   } else {
     const ignore = `${project}/.gitignore`, text = read(ignore);
     if (!text.split(/\r?\n/).some(l => ['.forja/state', '.forja/state/'].includes(l.trim().replace(/^\//, '')))) {
       appendFileSync(ignore, `${text && !text.endsWith('\n') ? '\n' : ''}.forja/state/\n`);
       out.log(L('cli.initIgnore'));
     }
+    if (commit && !commitConfig(project, cfg, L, out)) return 1;
   }
   if (args.includes('--no-gh')) { out.log(L('cli.initNoGh')); return 0; }
   const gh = o.gh ?? realGh;
