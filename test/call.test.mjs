@@ -160,6 +160,26 @@ test('check writes Protected: yes for .forja change', async () => {
   assert.match(rd(`${E.J(12)}/build.md`), /Protected: yes/);
 });
 
+const WRITE = file => `node -e "const fs=require('fs'),p=require('path');fs.mkdirSync(p.dirname('${file}'),{recursive:true});fs.writeFileSync('${file}','x')"`;
+
+test('a protected file written by a check command is flagged', async () => {
+  const E = mkEnv({ checks: { test: WRITE('.GitHub/workflows/x.yml') } }), wt = job(E, 16);
+  put(`${wt}/src/a.js`, 'export const a = 2;\n');
+  await check(E.cfg, 16, 'claude:sonnet', 1);
+  assert.match(rd(`${E.J(16)}/build.md`), /^BUILD: OK[\s\S]*Protected: yes/);
+  assert.match(g(wt, 'show', '--name-only', '--format=', 'HEAD'), /workflows\/x\.yml/);
+});
+
+test('a file outside the tier paths written by a check command fails the build and is not committed', async () => {
+  const E = mkEnv({ checks: { test: WRITE('src/x.js') } }), wt = job(E, 17, SPEC(17).replace('TIER: B', 'TIER: A'));
+  put(`${wt}/docs/new.md`, 'new\n');
+  await check(E.cfg, 17, 'claude:sonnet', 1);
+  const b = rd(`${E.J(17)}/build.md`);
+  assert.match(b, /^BUILD: FAILED\n[\s\S]*Commit: -\n[\s\S]*Outside: yes\n/);
+  assert.match(b, /src\/x\.js/);
+  assert.equal(g(wt, 'rev-list', '--count', 'origin/main..HEAD').trim(), '0');
+});
+
 test('a protected path is detected whatever its case', async () => {
   const E = mkEnv(), wt = job(E, 14);
   put(`${wt}/.Forja/agents/x.md`, 'x\n');

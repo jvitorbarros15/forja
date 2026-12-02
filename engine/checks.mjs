@@ -85,9 +85,11 @@ export async function check(cfg, n, exec, round, failed = '') {
   // --no-renames: a move lists both paths, so a rename out of a protected or tier folder still counts. Deletions are listed too.
   const files = changedFiles(wt, base);
   // Protected paths are matched in lower case: Windows and macOS folders are case-insensitive, so .Forja is .forja. A tier's own paths stay exact: a looser match there would allow more.
-  const ui = !!cfg.ui && files.some(f => globMatch(f, cfg.ui.paths)), prot = files.some(f => globMatch(f.toLowerCase(), PROTECTED));
+  const ui = !!cfg.ui && files.some(f => globMatch(f, cfg.ui.paths)), isProt = list => list.some(f => globMatch(f.toLowerCase(), PROTECTED));
+  let prot = isProt(files);
   const tierId = effectiveTier(cfg, field(spec, 'TIER'), readJson(`${dir}/triage.json`, null)), tier = tierOf(cfg, tierId);
-  const outside = tier?.paths?.length ? files.filter(f => !globMatch(f, tier.paths)) : [];
+  const outsideOf = list => (tier?.paths?.length ? list.filter(f => !globMatch(f, tier.paths)) : []);
+  let outside = outsideOf(files);
   let notes = failed || (!files.length ? L('check.noChanges', { branch: cfg.defaultBranch })
     : outside.length ? L('check.outsidePaths', { tier: tierId, paths: tier.paths.join(', '), files: outside.join(', ') })
     : !dirty(wt) ? L('check.nothingChanged') : '');
@@ -109,8 +111,17 @@ export async function check(cfg, n, exec, round, failed = '') {
     if (!new RegExp(cfg.commit.pattern).test(msg ?? '')) notes = L('check.badCommit', { pattern: cfg.commit.pattern, subject: msg });
     else {
       git(wt, 'add', '-A', ...(linked(wt) ? ['--', '.', ':(exclude)node_modules'] : []));
-      git(wt, 'commit', '-q', '-m', msg);
-      commit = git(wt, 'log', '-1', '--format=%h %s').trim();
+      // The check commands ran after the first listing, and what they wrote is committed too: the flags come from what is staged.
+      const staged = git(wt, 'diff', '--cached', '--name-only', '-z', '--no-renames', base).split('\0').filter(Boolean);
+      prot = isProt(staged);
+      outside = outsideOf(staged);
+      if (outside.length) {
+        git(wt, 'reset', '-q');
+        notes = L('check.outsidePaths', { tier: tierId, paths: tier.paths.join(', '), files: outside.join(', ') });
+      } else {
+        git(wt, 'commit', '-q', '-m', msg);
+        commit = git(wt, 'log', '-1', '--format=%h %s').trim();
+      }
     }
   }
   const stat = git(wt, 'diff', '--numstat', base).split('\n').filter(Boolean).map(l => { const [a, d, p] = l.split('\t'); return `${p} +${a} -${d}`; });
