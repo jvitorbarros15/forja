@@ -510,6 +510,68 @@ test('init --commit off the default branch commits there and says to merge it, w
   } finally { rm(root); }
 });
 
+test('init --commit refuses to push when the branch has unpushed commits, and the config commit stays local', async () => {
+  const { root, project } = mkRepo(), origin = `${root}/origin.git`;
+  dropConfig(project);
+  put(`${project}/wip.txt`, 'wip\n');
+  g(project, 'add', 'wip.txt');
+  g(project, 'commit', '-qm', 'Add wip');
+  const before = g(origin, 'rev-parse', 'main').trim();
+  try {
+    const { code, H } = await repoInit(project, ['--commit']);
+    assert.equal(code, 0, H.text());
+    assert.equal(g(origin, 'rev-parse', 'main').trim(), before);
+    assert.deepEqual(g(project, 'log', '--format=%s', 'origin/main..HEAD').trim().split('\n'), ['Add Forja config', 'Add wip']);
+    assert.match(H.text(), /did not push: 1 commit\(s\) there are not on origin\/main/);
+  } finally { rm(root); }
+});
+
+test('init --commit stages .gitignore only when the state line is its whole change', async () => {
+  const { root, project } = mkRepo(), origin = `${root}/origin.git`;
+  dropConfig(project);
+  put(`${project}/.gitignore`, 'dist/\n');
+  g(project, 'add', '.gitignore');
+  g(project, 'commit', '-qm', 'Add ignore');
+  g(project, 'push', '-q', 'origin', 'main');
+  put(`${project}/.gitignore`, 'dist/\nsecret.txt\n');
+  try {
+    const { code, H } = await repoInit(project, ['--commit']);
+    assert.equal(code, 0, H.text());
+    assert.deepEqual(g(project, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n'), ['.forja/config.json']);
+    assert.equal(g(origin, 'rev-parse', 'main').trim(), g(project, 'rev-parse', 'HEAD').trim());
+    assert.equal(readFileSync(`${project}/.gitignore`, 'utf8'), 'dist/\nsecret.txt\n.forja/state/\n');
+    assert.match(H.text(), /\.gitignore has other changes/);
+    assert.match(g(project, 'status', '--porcelain'), /M \.gitignore/);
+  } finally { rm(root); }
+  const clean = mkRepo();
+  dropConfig(clean.project);
+  put(`${clean.project}/.gitignore`, 'dist/\n');
+  g(clean.project, 'add', '.gitignore');
+  g(clean.project, 'commit', '-qm', 'Add ignore');
+  g(clean.project, 'push', '-q', 'origin', 'main');
+  try {
+    const { code, H } = await repoInit(clean.project, ['--commit']);
+    assert.equal(code, 0, H.text());
+    assert.deepEqual(g(clean.project, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), ['.forja/config.json', '.gitignore']);
+    assert.doesNotMatch(H.text(), /has other changes/);
+  } finally { rm(clean.root); }
+});
+
+test('init --commit pushes to the remote whose URL matches the repo, else origin', async () => {
+  const { root, project } = mkRepo(), origin = `${root}/origin.git`, mine = `${root}/o/r.git`;
+  dropConfig(project);
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', mine]);
+  g(project, 'push', '-q', mine, 'main');
+  g(project, 'remote', 'add', 'upstream', mine);
+  const before = g(origin, 'rev-parse', 'main').trim();
+  try {
+    const { code, H } = await repoInit(project, ['--commit']);
+    assert.equal(code, 0, H.text());
+    assert.equal(g(mine, 'rev-parse', 'main').trim(), g(project, 'rev-parse', 'HEAD').trim());
+    assert.equal(g(origin, 'rev-parse', 'main').trim(), before);
+  } finally { rm(root); }
+});
+
 test('init in repo mode without --commit commits nothing, and --commit is ignored for a local config', async () => {
   const { root, project } = mkRepo();
   dropConfig(project);

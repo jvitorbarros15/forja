@@ -118,17 +118,46 @@ function excludeForja(project) {
   return true;
 }
 
+const STATE_LINE = '.forja/state/';
+
+// 'add' when init's own .forja/state/ line is the whole change to .gitignore, 'left' when it holds anything else, 'none' when there is nothing to commit.
+function ignoreChange(project) {
+  if (!existsSync(`${project}/.gitignore`)) return 'none';
+  try {
+    try { git(project, 'ls-files', '--error-unmatch', '--', '.gitignore'); } catch { return read(`${project}/.gitignore`).trim() === STATE_LINE ? 'add' : 'left'; }
+    const d = git(project, 'diff', 'HEAD', '--unified=0', '--', '.gitignore').split(/\r?\n/).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+    return !d.length ? 'none' : d.length === 1 && d[0].trim() === `+${STATE_LINE}` ? 'add' : 'left';
+  } catch { return 'left'; }
+}
+
+// The remote whose URL is cfg.repo, origin first; origin when none matches.
+function remoteOf(project, repo) {
+  try {
+    const names = git(project, 'remote').split(/\r?\n/).map(s => s.trim()).filter(Boolean).sort((a, b) => (b === 'origin') - (a === 'origin'));
+    const re = new RegExp(`[:/]${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\.git)?/?$`, 'i');
+    return names.find(n => { try { return re.test(git(project, 'remote', 'get-url', n).trim()); } catch { return false; } }) ?? 'origin';
+  } catch { return 'origin'; }
+}
+
 function commitConfig(project, cfg, L, out) {
-  const files = ['.forja/config.json', ...(existsSync(`${project}/.gitignore`) ? ['.gitignore'] : [])];
+  const ignore = ignoreChange(project), files = ['.forja/config.json', ...(ignore === 'add' ? ['.gitignore'] : [])];
+  if (ignore === 'left') out.log(L('cli.initIgnoreLeft'));
+  const remote = remoteOf(project, cfg.repo), def = cfg.defaultBranch;
+  let branch = '', ahead = '', fetched = null;
+  try { branch = git(project, 'rev-parse', '--abbrev-ref', 'HEAD').trim(); } catch {}
+  if (branch === def) {
+    try { git(project, 'fetch', '--quiet', remote, def); ahead = git(project, 'rev-list', '--count', 'FETCH_HEAD..HEAD').trim(); } catch (e) { fetched = e; }
+  }
   try {
     git(project, 'add', '--', ...files);
     if (!git(project, 'status', '--porcelain', '--', ...files).trim()) { out.log(L('cli.initNothingToCommit')); return true; }
     git(project, 'commit', '-m', 'Add Forja config', '--', ...files);
   } catch (e) { out.err(L('cli.initCommitFail', { why: first(e.stderr || e) })); return false; }
-  const branch = git(project, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
-  if (branch !== cfg.defaultBranch) { out.log(L('cli.initCommittedBranch', { branch, default: cfg.defaultBranch })); return true; }
-  try { git(project, 'push', 'origin', `HEAD:${cfg.defaultBranch}`); } catch (e) { out.err(L('cli.initPushFail', { why: first(e.stderr || e) })); return false; }
-  out.log(L('cli.initPushed', { branch: cfg.defaultBranch }));
+  if (branch !== def) { out.log(L('cli.initCommittedBranch', { branch, default: def })); return true; }
+  if (fetched) { out.err(L('cli.initPushFail', { why: first(fetched.stderr || fetched) })); return false; }
+  if (ahead !== '0') { out.log(L('cli.initUnpushed', { branch, n: ahead, remote, default: def })); return true; }
+  try { git(project, 'push', remote, `HEAD:${def}`); } catch (e) { out.err(L('cli.initPushFail', { why: first(e.stderr || e) })); return false; }
+  out.log(L('cli.initPushed', { branch: def }));
   return true;
 }
 

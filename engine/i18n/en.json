@@ -204,6 +204,8 @@
   "cli.initCommittedBranch": "Committed the config on {branch}. Merge it to {default} before /forja:start: Forja reads a repo config only from the merged branch.",
   "cli.initPushFail": "Committed the config, but the push failed: {why}",
   "cli.initPushed": "Committed the config and pushed it to {branch}.",
+  "cli.initIgnoreLeft": ".gitignore has other changes, so it was left out of the commit. Add .forja/state/ to it and commit it yourself.",
+  "cli.initUnpushed": "Committed the config on {branch}, but did not push: {n} commit(s) there are not on {remote}/{default} yet and a push would publish them too. Review them and push yourself.",
   "cli.initNoGh": "Skipped the labels (--no-gh).",
   "cli.initLabelFail": "Could not create the label {name}: {why}",
   "cli.initLabels": "Created {n} labels on {repo}.",
