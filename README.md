@@ -27,11 +27,18 @@ You label an issue, and Forja writes a spec, builds the change in its own git wo
 
 ## Quick start
 
-In Claude Code, inside any git repository with a GitHub remote:
+Install the plugin from any terminal:
 
 ```
-/plugin marketplace add jvitorbarros15/forja
-/plugin install forja@forja
+claude plugin marketplace add jvitorbarros15/forja
+claude plugin install forja@forja
+```
+
+In the interactive Claude Code CLI you can run `/plugin marketplace add jvitorbarros15/forja` and `/plugin install forja@forja` instead. The VS Code extension does not offer `/plugin`, so use the terminal commands there. Once installed, the `/forja:*` commands work in both the CLI and the VS Code extension.
+
+Then, in Claude Code inside any git repository with a GitHub remote:
+
+```
 /forja:setup
 ```
 
@@ -189,6 +196,9 @@ Only logins listed in `approvers` can label issues or run `/approve` and `/redo`
 
 **Is it safe to run on my laptop?**
 Check commands run code the builder wrote, with your user rights and your `gh` token. Use a VM, a container or a separate OS account, and a `gh` token scoped to one repository. See the safety model.
+
+**"Forja is not set up in this repo yet" when I run `/forja:start`?**
+No `.forja/config.json` exists for this repo. Run `/forja:setup`, then commit it and merge it to your default branch.
 
 **Why is my config change ignored?**
 The runner reads `.forja/config.json` only from the merged default branch. Merge it first. `/forja:doctor` warns until you do.
