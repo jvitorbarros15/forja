@@ -96,6 +96,10 @@ test('post command from foreign origin is refused', async () => {
     assert.deepEqual(again.json(), { id: c.id, deduped: true });
     assert.equal((await call(s.port, 'POST', '/api/commands', { body: { jobId: '5', action: 'aprovar' }, headers: { origin: mine } })).status, 400);
     assert.equal((await call(s.port, 'POST', '/api/commands', { body: { jobId: '../x', action: 'redo' }, headers: { origin: mine } })).status, 400);
+    const drop = await call(s.port, 'POST', '/api/commands', { body: { jobId: '5', action: 'drop' }, headers: { origin: mine } });
+    assert.equal(drop.status, 201);
+    assert.deepEqual(JSON.parse(readFileSync(E.P.commands, 'utf8')).map(x => [x.jobId, x.action, x.note]).at(-1), ['5', 'drop', '']);
+    assert.equal((await call(s.port, 'POST', '/api/commands', { body: { jobId: '5', action: 'drop' }, headers: { origin: mine } })).json().deduped, true);
   });
 });
 

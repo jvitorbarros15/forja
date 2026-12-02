@@ -90,7 +90,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
   const bg = (...a) => ({ bg: call(...a) });
   const protectedOf = id => field(read(`${J(id)}/build.md`), 'Protected') === 'yes';
 
-  const LABEL = { spec: 'forja:spec', build: 'forja:build', review: 'forja:review', approve: 'forja:review', pr: 'forja:review', merged: 'forja:review', 'needs-you': 'forja:needs-you', failed: 'forja:needs-you', deployed: 'forja:done' };
+  const LABEL = { spec: 'forja:spec', build: 'forja:build', review: 'forja:review', approve: 'forja:review', pr: 'forja:review', merged: 'forja:review', 'needs-you': 'forja:needs-you', failed: 'forja:needs-you', deployed: 'forja:done', dropped: null };
   const labelOf = stage => (stage === 'merged' && !cfg.checks.deploy ? 'forja:done' : LABEL[stage]);
   // The repo may be public: comments carry fixed sentences, never error text.
   const COMMENT = {
@@ -489,6 +489,25 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
     }
     return null;
   }
+  // A dropped job takes every forja:* label of its issue and the intake label with it; the issue stays open. A fresh job after a
+// re-label must not inherit anything the old one left on the board.
+  const ownLabels = n => {
+    try { return JSON.parse(gh('issue', 'view', String(n), '-R', R, '--json', 'labels')).labels.map(l => l.name).filter(l => l === cfg.intakeLabel || l.startsWith('forja:')); } catch { return [cfg.intakeLabel]; }
+  };
+  const drop = job => {
+    const n = String(job.issue), labels = ownLabels(n);
+    return {
+      step: 'drop', after: true, set: { stage: 'dropped', running: [], paused: false, retryAt: null, stepFails: null },
+      do: [
+        { stop: job.issue },
+        ...(existsSync(WT(n)) ? [{ run: call('cleanup', n) }] : []),
+        ...(job.pr && !['closed', 'merged'].includes(job.prState) ? [{ run: ['gh', 'pr', 'close', String(job.pr), '-R', R, '--delete-branch', '--comment', L('comment.dropped')] }] : []),
+        ...(labels.length ? [{ run: ['gh', 'issue', 'edit', n, '-R', R, ...labels.flatMap(l => ['--remove-label', l])] }] : []),
+      ],
+      event: L('event.droppedByOwner'),
+    };
+  };
+  const RESTART = Object.fromEntries(['pr', 'prState', 'ci', 'prCmd', 'prCmdAt', 'prHead', 'prHeadAt', 'branch', 'tier', 'executor', 'entry', 'approved', 'ciWaited', 'cleanedAt', 'stepRetry', 'agentRetry', 'limitWaits', 'specRevised', 'triage', 'note'].map(k => [k, undefined]));
   const approverModel = (job, q) => modelOf(tierOf(cfg, job.tier)?.strongApprover ? cfg.models.approverStrong : cfg.models.approver, q);
 
   function commandSteps(b, q) {
@@ -497,7 +516,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       if (c.status !== 'pending') continue;
       const job = b.jobs.find(j => String(j.issue) === String(c.jobId));
       // An approve whose PR step failed stays pending and runs again when the job's wait ends.
-      if (c.action === 'approve' && Date.parse(job?.retryAt ?? 0) > now()) continue;
+      if (['approve', 'drop'].includes(c.action) && Date.parse(job?.retryAt ?? 0) > now()) continue;
       const key = `${c.jobId}:${c.action}`, deploy = DEPLOYS.includes(c.action);
       let s;
       if (!ID_RE.test(String(c.jobId ?? ''))) s = refuse(L('refuse.invalidJob'));
@@ -507,6 +526,8 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       else if (c.action === 'deploy') s = deployAll(b);
       else if (c.action === 'deploy-test') s = deployTestStep(c.jobId);
       else if (!job) s = refuse(L('refuse.noJob'));
+      else if (job.stage === 'dropped') s = refuse(L('refuse.dropped'));
+      else if (c.action === 'drop') s = ['merged', 'deployed'].includes(job.stage) ? refuse(L('refuse.dropFinished')) : drop(job);
       else if (c.action === 'approve') s = ['needs-you', 'pr', 'failed'].includes(job.stage) ? approve(job) : refuse(L('refuse.approveStage', { stage: job.stage }));
       else if (c.action === 'redo') s = !c.note?.trim() ? refuse(L('refuse.redoNote')) : ['merged', 'deployed'].includes(job.stage) ? refuse(L('refuse.alreadyMerged')) : busyJob(job) ? refuse(L('refuse.busy')) : redo(job, c.note.trim(), q);
       else if (c.action === 'pause' || c.action === 'resume') s = { step: 'pause', set: { paused: c.action === 'pause' }, event: L(c.action === 'pause' ? 'event.pausedByOwner' : 'event.resumedByOwner') };
@@ -533,13 +554,15 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
     if (listed.length >= 500 && !warned.has(R)) { warned.add(R); log(`warning: ${R} has 500 or more open issues, so older ${cfg.intakeLabel} issues may not be seen`); }
     const open = listed.filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
     for (const i of open) {
-      if (b.jobs.some(j => j.issue === i.number) || (only && i.number !== only)) continue;
+      const prior = b.jobs.find(j => j.issue === i.number);
+      // A dropped job starts over only for a label added after the drop; the same cycle's leftover label never restarts it.
+      if ((prior && !(prior.stage === 'dropped' && i.updatedAt && Date.parse(i.updatedAt) > Date.parse(prior.updatedAt))) || (only && i.number !== only)) continue;
       const known = seen[i.number];
       if (known && i.updatedAt && known.updatedAt === i.updatedAt) { kept[i.number] = known; ignored.push({ issue: i.number, labeledBy: known.labeledBy }); continue; }
       const by = gh('api', `repos/${R}/issues/${i.number}/events`, '--paginate', '--jq', `.[]|select(.event=="labeled" and .label.name==${label})|.actor.login`).trim().split('\n').at(-1);
       if (!isApprover(by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: by || null }; ignored.push({ issue: i.number, labeledBy: by || null }); continue; }
       const job = { issue: i.number, round: 0 }, specModel = modelOf(cfg.models.spec, q);
-      steps.push({ issue: i.number, step: 'pickup', set: { title: i.title, stage: 'spec', round: 0, fails: 0, specModel, running: ['spec'] }, do: [agentDo('spec', specModel, job), ...(triageOn ? [bg('triage', i.number)] : [])], event: L('event.issueReceived') });
+      steps.push({ issue: i.number, step: 'pickup', set: { ...(prior ? { ...RESTART, reviews: {}, workers: [], paused: false, retryAt: null, stepFails: null } : {}), title: i.title, stage: 'spec', round: 0, fails: 0, specModel, running: ['spec'] }, do: [...(prior ? [{ purge: i.number }] : []), agentDo('spec', specModel, job), ...(triageOn ? [bg('triage', i.number)] : [])], event: L('event.issueReceived') });
     }
 
     if (!dryRun && !only && JSON.stringify(kept) !== JSON.stringify(seen)) writeJson(P.ignored, kept);

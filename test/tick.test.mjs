@@ -1029,3 +1029,83 @@ test('the tick warns once when the open-issue list hits the 500 limit', () => {
   createTick(mkEnv({ ...MULTI, repo: 'o/small' }).cfg, { gh: () => '[]', log: m => few.push(m) }).tick({ dryRun: true });
   assert.deepEqual(few, []);
 });
+
+const dropGh = (labels, calls = []) => (...a) => (calls.push(a), a[0] === 'issue' && a[1] === 'view' ? JSON.stringify({ labels: labels.map(name => ({ name })) }) : a[0] === 'issue' && a[1] === 'list' ? '[]' : '');
+
+test('drop stops a running job: kills its processes, removes the worktree and every forja label, then marks it dropped', () => {
+  const C = mkEnv(CLAUDE_ONLY);
+  mkdirSync(C.WT(30), { recursive: true });
+  const T = createTick(C.cfg, { gh: dropGh(['forja', 'forja:build', 'bug']) }), b = { jobs: [job({ issue: 30, stage: 'build', running: ['builder'] })] };
+  commands(C, [{ jobId: '30', action: 'drop' }]);
+  const [s] = T.commandSteps(b, {});
+  assert.deepEqual([s.step, s.after, s.set.stage, s.set.running, s.event], ['drop', true, 'dropped', [], t('en', 'event.droppedByOwner')]);
+  assert.deepEqual(s.do[0], { stop: 30 });
+  assert.match(sh(s.do[1]), /call\.mjs.* cleanup 30$/);
+  assert.equal(s.do.length, 3);
+  assert.deepEqual(s.do[2].run, ['gh', 'issue', 'edit', '30', '-R', 'o/r', '--remove-label', 'forja', '--remove-label', 'forja:build']);
+});
+
+test('drop closes an open PR with its branch, and skips a PR that is already closed or merged', () => {
+  const C = mkEnv(CLAUDE_ONLY), T = createTick(C.cfg, { gh: dropGh(['forja', 'forja:needs-you']) });
+  commands(C, [{ jobId: '31', action: 'drop' }, { jobId: '32', action: 'drop' }]);
+  const [a, b2] = T.commandSteps({ jobs: [job({ issue: 31, stage: 'needs-you', pr: 9, prState: 'open', note: 'checks failed' }), job({ issue: 32, stage: 'failed', pr: 10, prState: 'closed' })] }, {});
+  assert.deepEqual(a.do.map(d => d.run?.slice(0, 3).join(' ') ?? Object.keys(d)[0]), ['stop', 'gh pr close', 'gh issue edit']);
+  assert.deepEqual(a.do[1].run.slice(3), ['9', '-R', 'o/r', '--delete-branch', '--comment', t('en', 'comment.dropped')]);
+  assert.deepEqual(b2.do.map(d => d.run?.slice(0, 3).join(' ') ?? Object.keys(d)[0]), ['stop', 'gh issue edit']);
+});
+
+test('drop falls back to the intake label when the labels cannot be read, and edits nothing when none is left', () => {
+  const C = mkEnv(CLAUDE_ONLY);
+  commands(C, [{ jobId: '33', action: 'drop' }]);
+  const broken = createTick(C.cfg, { gh: () => { throw new Error('offline'); } }).commandSteps({ jobs: [job({ issue: 33, stage: 'spec' })] }, {});
+  assert.deepEqual(broken[0].do[1].run.slice(-2), ['--remove-label', 'forja']);
+  const bare = createTick(C.cfg, { gh: dropGh(['bug']) }).commandSteps({ jobs: [job({ issue: 33, stage: 'spec' })] }, {});
+  assert.deepEqual(bare[0].do, [{ stop: 33 }]);
+});
+
+test('a dropped job is terminal: no steps, every command refused, a finished job cannot be dropped, and no label is touched', () => {
+  const C = mkEnv(CLAUDE_ONLY), calls = [], T = createTick(C.cfg, { gh: dropGh([], calls) });
+  const dropped = job({ issue: 34, stage: 'dropped', pr: 9, prState: 'open' });
+  assert.equal(T.stepFor(dropped, {}), null);
+  commands(C, [{ jobId: '34', action: 'drop' }, { jobId: '34', action: 'pause' }, { jobId: '34', action: 'approve' }, { jobId: '35', action: 'drop' }, { jobId: '36', action: 'drop' }]);
+  const steps = T.commandSteps({ jobs: [dropped, job({ issue: 35, stage: 'merged' }), job({ issue: 36, stage: 'deployed' })] }, {});
+  assert.deepEqual(steps.map(s => [s.issue, s.step, s.note]), [[34, 'refuse', t('en', 'refuse.dropped')], [34, 'refuse', t('en', 'refuse.dropped')], [34, 'refuse', t('en', 'refuse.dropped')], [35, 'refuse', t('en', 'refuse.dropFinished')], [36, 'refuse', t('en', 'refuse.dropFinished')]]);
+  T.setJob(34, { stage: 'build' });
+  calls.length = 0;
+  T.setJob(34, { stage: 'dropped' });
+  assert.deepEqual(calls, []);
+  put(C.P.board, { jobs: [dropped] });
+  put(C.P.commands, []);
+  const r = createTick(C.cfg, { gh: dropGh([]) }).tick({ dryRun: true });
+  assert.deepEqual([r.steps, r.waiting], [[], []]);
+});
+
+test('a drop whose step failed is retried after its wait instead of being asked again at once', () => {
+  const C = mkEnv(CLAUDE_ONLY);
+  commands(C, [{ jobId: '37', action: 'drop' }]);
+  const T = createTick(C.cfg, { gh: dropGh(['forja']) });
+  assert.deepEqual(T.commandSteps({ jobs: [job({ issue: 37, stage: 'build', retryAt: later(60e3) })] }, {}), []);
+  assert.equal(T.commandSteps({ jobs: [job({ issue: 37, stage: 'build' })] }, {}).length, 1);
+});
+
+test('a dropped job that still has the label is not picked up in the same cycle; a label added after the drop starts a fresh job', () => {
+  const C = mkEnv(CLAUDE_ONLY), droppedAt = '2026-06-01T00:00:00.000Z';
+  put(C.P.board, { jobs: [job({ issue: 38, stage: 'dropped', updatedAt: droppedAt, pr: 9, prState: 'open', ci: 'fail', reviews: R, workers: [{ id: 'x' }], paused: true, approved: true, note: 'old', tier: 'C' })] });
+  put(C.P.commands, []);
+  const listed = updatedAt => (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 38, title: 'Again', updatedAt, labels: [{ name: 'forja' }] }]) : a[0] === 'api' ? 'owner\n' : '');
+  const same = createTick(C.cfg, { gh: listed('2026-05-31T00:00:00.000Z') }).tick({ dryRun: true });
+  assert.deepEqual(same.steps, []);
+  const relabeled = createTick(C.cfg, { gh: listed('2026-06-02T00:00:00.000Z') }).tick({ dryRun: true });
+  const [s] = relabeled.steps;
+  assert.deepEqual([s.issue, s.step, s.set.stage, s.set.round, s.set.pr, s.set.prState, s.set.ci, s.set.tier, s.set.paused, s.set.approved, s.set.note], [38, 'pickup', 'spec', 0, undefined, undefined, undefined, undefined, false, undefined, undefined]);
+  assert.deepEqual([s.set.reviews, s.set.workers, s.do[0]], [{}, [], { purge: 38 }]);
+  assert.equal(s.do[1].agent, 'spec');
+});
+
+test('a merged job with the label back is still left alone', () => {
+  const C = mkEnv(CLAUDE_ONLY);
+  put(C.P.board, { jobs: [job({ issue: 39, stage: 'merged', updatedAt: past })] });
+  put(C.P.commands, []);
+  const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify([{ number: 39, title: 'x', updatedAt: later(60e3), labels: [{ name: 'forja' }] }]) : 'owner\n');
+  assert.deepEqual(createTick(C.cfg, { gh }).tick({ dryRun: true }).steps, []);
+});

@@ -16,7 +16,7 @@ import { ID_RE } from './tick.mjs';
 import { chat } from './triage.mjs';
 
 const SELF = fileURLToPath(import.meta.url), PAGE = fileURLToPath(new URL('./dashboard/index.html', import.meta.url));
-const ACTIONS = ['approve', 'redo', 'deploy', 'deploy-test', 'pause', 'resume'], MAX_BODY = 4096, MAX_NOTE = 500, MAX_ISSUE_BODY = 64 * 1024;
+const ACTIONS = ['approve', 'redo', 'deploy', 'deploy-test', 'pause', 'resume', 'drop'], MAX_BODY = 4096, MAX_NOTE = 500, MAX_ISSUE_BODY = 64 * 1024;
 const QUEUE_ACTIONS = ['add', 'remove', 'up', 'down'], LOCAL_HOSTS = ['127.0.0.1', 'localhost', '::1'], LIST_TTL = 10 * 60e3, ALIVE_TTL = 5e3, PORT_TRIES = 20;
 const RUNS = { 'run-deploy.json': 'deploy', 'run-deploy-test.json': 'test' };
 
@@ -137,7 +137,7 @@ export async function serve(cfg, o = {}) {
   }
 
   const queueIds = () => { const q = rj(P.queue, []); return Array.isArray(q) ? q.filter(n => Number.isInteger(n) && n > 0) : []; };
-  const factoryIssues = () => new Set(rj(P.board, { jobs: [] }).jobs.filter(j => Number.isInteger(Number(j.issue)) && !['merged', 'deployed'].includes(j.stage)).map(j => Number(j.issue)));
+  const factoryIssues = () => new Set(rj(P.board, { jobs: [] }).jobs.filter(j => Number.isInteger(Number(j.issue)) && !['merged', 'deployed', 'dropped'].includes(j.stage)).map(j => Number(j.issue)));
   const inFactory = i => i.labels.some(l => l === cfg.intakeLabel || l.startsWith('forja:'));
 
   let list = { at: 0, byNum: new Map() }, listing = null;

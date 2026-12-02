@@ -3,7 +3,7 @@
 //   node runner.mjs --project <dir> --agent <file> runs one Claude agent to its end; the runner starts one such process per agent.
 //   node runner.mjs --launch <script> [args] is the detached launcher of every background process on Windows (see launch).
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, loadProjectConfig, localFingerprint, mainDirOf } from './config.mjs';
@@ -165,6 +165,20 @@ function editCommands(ctx, fn) {
   });
 }
 
+// Kills what a job still runs: its agent processes and the background commands that hold a run file. The workers close as
+// failed, so the reaper has nothing left to report.
+function stopJob(ctx, issue) {
+  const { P, T, log } = ctx, job = readJson(P.board, { jobs: [] }).jobs.find(j => j.issue === issue), dir = P.jobs(issue);
+  for (const w of (job?.workers ?? []).filter(w => w.status === 'running')) { killIf(w.cpid, w.startedAt, 'claude', 'node'); killIf(w.pid, w.startedAt, 'node'); }
+  for (const f of existsSync(dir) ? readdirSync(dir).filter(f => /^run-.+\.json$/.test(f)) : []) {
+    const r = readJson(`${dir}/${f}`, null);
+    if (r?.status === 'running') killIf(r.pid, r.startedAt, 'node');
+  }
+  const endedAt = new Date().toISOString();
+  T.setJob(issue, j => ({ workers: (j.workers ?? []).map(w => (w.status === 'running' ? { ...w, status: 'failed', endedAt } : w)) }), null, false);
+  log(`#${issue}: processes stopped`);
+}
+
 export function execStep(ctx, s) {
   const { cfg, P, T, ROLES, log, L } = ctx, issues = s.issues ?? (s.issue != null ? [s.issue] : []);
   const set = { ...(s.set ?? {}) }, started = new Set();
@@ -190,6 +204,8 @@ export function execStep(ctx, s) {
         if (triage && !existsSync(`${P.jobs(triage)}/issue.md`)) writeIssue(ctx, Number(triage));
         log(`bg pid ${ctx.launch(ctx, d.bg.slice(1)).pid}: ${label(d.bg)}`);
       } else if (d.agent) { startAgent(ctx, s.issue, d); started.add(d); }
+      else if (d.stop) stopJob(ctx, d.stop);
+      else if (d.purge) { rmSync(P.jobs(d.purge), { recursive: true, force: true }); log(`purged the files of #${d.purge}`); }
       else if (d.write) { mkdirSync(dirname(d.write), { recursive: true }); writeFileSync(d.write, d.text); log(`write ${d.write}`); }
       else if (d.notify) ctx.notify(d.notify);
     }
@@ -220,6 +236,8 @@ function dryStep(ctx, s) {
     if (d.run) show('run', `${d.run.join(' ')}${d.sets ? ` (sets ${d.sets})` : ''}`);
     else if (d.bg) show('bg', d.bg.join(' '));
     else if (d.agent) show('agent', `${d.agent} (${d.model}) cwd ${d.cwd} -> ${d.out}; allow ${ROLES[d.agent].allow().join(' ')}`);
+    else if (d.stop) show('stop', `every process of #${d.stop}`);
+    else if (d.purge) show('purge', `the files of #${d.purge}`);
     else if (d.write) show('write', d.write);
     else if (d.notify) show('notify', d.notify);
   }

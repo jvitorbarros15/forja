@@ -496,3 +496,25 @@ test('acquireLock is atomic across concurrent processes and takes over a dead PI
   }
   assert.equal(existsSync(lock), false);
 });
+
+test('execStep stop kills the job processes and closes its workers; purge removes its job folder', { timeout: 60e3 }, async () => {
+  const E = mkEnv(), ctx = E.ctx(), spawnFake = () => spawn(process.execPath, [FAKE], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const closed = c => new Promise(r => c.on('close', r)), dead = c => Promise.race([closed(c), new Promise((_, no) => setTimeout(() => no(new Error('not killed')), 5000))]);
+  const [agent, child, step, other] = [spawnFake(), spawnFake(), spawnFake(), spawnFake()];
+  try {
+    job(E, 12, { stage: 'build', running: ['builder'], workers: [{ id: 'builder-1', role: 'builder', vendor: 'claude', status: 'running', round: 1, pid: agent.pid, cpid: child.pid, startedAt: now() }] });
+    job(E, 13, { stage: 'build', running: ['builder'] });
+    put(`${E.J(12)}/run-build.json`, { status: 'running', pid: step.pid, startedAt: now() });
+    put(`${E.J(13)}/run-build.json`, { status: 'running', pid: other.pid, startedAt: now() });
+    const r = execStep(ctx, { issue: 12, step: 'drop', after: true, set: { stage: 'dropped', running: [] }, event: 'Dropped', do: [{ stop: 12 }] });
+    assert.equal(r.ok, true);
+    await Promise.all([agent, child, step].map(dead));
+    assert.equal(other.exitCode, null);
+    const [b12, b13] = readJson(E.P.board).jobs;
+    assert.deepEqual([b12.stage, b12.running, b12.workers[0].status, b13.stage], ['dropped', [], 'failed', 'build']);
+    assert.equal(b12.events.at(-1).text, 'Dropped');
+    execStep(ctx, { issue: 12, step: 'pickup', do: [{ purge: 12 }] });
+    assert.equal(existsSync(E.J(12)), false);
+    assert.equal(existsSync(E.J(13)), true);
+  } finally { for (const c of [agent, child, step, other]) c.kill(); }
+});
