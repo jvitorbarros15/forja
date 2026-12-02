@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.10 - 2026-12-02
+
+### Security
+
+- A `.forja/config.json` in a checked-out branch can no longer move where Forja looks for the merged config. `forja-main` is now found from the project path alone, so a branch that set `worktreeRoot` could not make a repo-mode install load its own config (and its check commands and approvers). `worktreeRoot` now applies only to a local config; a merged config's value is ignored.
+- Protected-path and tier-path flags are computed from the final staged diff, after the check commands ran. A file a test or build writes into `.forja/`, `.github/workflows/` or `.claude/` now sets `Protected: yes`, and a file outside a tier's paths fails the build instead of being committed.
+- On Windows, `gh`, `git`, `tasklist`, `taskkill` and `powershell` are resolved once to an absolute path from PATH entries outside the working directory (System32 for the system tools), and vendor CLIs are looked up the same way, so a `gh.exe` or `git.exe` inside a checked-out branch is never started.
+- The spec agent reads a snapshot of the issue title and body taken when the label is seen. A later edit is never read; Forja records that the title changed, without its text. An issue closed and reopened, or dropped and labeled again, starts at most 3 fresh jobs in 24 hours, then waits in Needs you.
+- `/forja:status` strips control characters and escape sequences from issue titles and error texts, caps their length and prints titles as quoted strings, and every command that prints repo or GitHub text now tells Claude to treat it as data, never instructions.
+
+### Changed
+
+- The README safety model now matches the code: the final-diff check, the exact reach of `privacy.denyRead` (a `Read` rule; `git show` and `git log` can still read tracked files and see other local branches), the dashboard having no token on loopback (use `server.host` with a non-loopback address on shared machines), the web tools being denied while test commands are not network-isolated, and the protected-path list being three trees only.
+
 ## 0.1.9 - 2026-12-02
 
 ### Added

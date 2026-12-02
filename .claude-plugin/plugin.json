@@ -1,6 +1,6 @@
 {
   "name": "forja",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Issue-to-PR software factory with tiered reviews and a local dashboard",
   "author": {
     "name": "João Vitor Barros"
