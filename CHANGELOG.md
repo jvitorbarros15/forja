@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7 - 2026-12-02
+
+### Fixed
+
+- A job whose issue is closed outside Forja (for example, the owner finishes it by hand with their own PR and merges it) no longer stays stuck in Needs you. Forja stops its processes, removes its worktree, closes its own PR with the branch and moves it to a final `closed` stage, shown as Closed under Done with no controls. A job whose own PR was merged still follows the normal merged path, and re-opening the issue with the label starts a fresh job.
+
 ## 0.1.6 - 2026-12-02
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "forja",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Issue-to-PR software factory with tiered reviews and a local dashboard",
   "license": "MIT",
   "type": "module",
