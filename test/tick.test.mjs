@@ -1016,3 +1016,16 @@ test('the merge uses pr.mergeMethod (squash by default), keeps the head pin and 
     assert.equal(sh(s.do[0]), `gh pr merge 9 -R o/r ${flag} --delete-branch --match-head-commit ${sha}`);
   }
 });
+
+test('the tick warns once when the open-issue list hits the 500 limit', () => {
+  const C = mkEnv(MULTI), logs = [];
+  const full = Array.from({ length: 500 }, (_, i) => ({ number: i + 1, title: 'x', labels: [{ name: 'bug' }] }));
+  const gh = (...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify(full) : '');
+  createTick(C.cfg, { gh, log: m => logs.push(m) }).tick({ dryRun: true });
+  createTick(C.cfg, { gh, log: m => logs.push(m) }).tick({ dryRun: true });
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /500 or more open issues/);
+  const few = [];
+  createTick(mkEnv({ ...MULTI, repo: 'o/small' }).cfg, { gh: () => '[]', log: m => few.push(m) }).tick({ dryRun: true });
+  assert.deepEqual(few, []);
+});

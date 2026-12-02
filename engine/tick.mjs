@@ -73,7 +73,9 @@ const isClaude = e => !!e?.includes(':') && parseEntry(e).vendor === 'claude';
 // or at once when waiting cannot help: a branch that conflicts with main, or an agent file the step cannot use.
 const STEP_WAIT = [1, 5, 15], CONFLICT = /conflict|conflito|not mergeable|cannot be cleanly created/i, HOPELESS = new RegExp(`${CONFLICT.source}|bad BRANCH|decision\\.md needs|is not a forja`, 'i');
 
-export function createTick(cfg, { gh = realGh, now = Date.now } = {}) {
+const warned = new Set();
+
+export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } = {}) {
   const P = paths(cfg), J = P.jobs, WT = P.wt, R = cfg.repo, ROLES = roles(cfg), MULTI = multiVendor(cfg), MAX = cfg.limits.rounds;
   const L = (k, v) => t(cfg.language, k, v), S = cfg.paths.state, runFile = kind => `${S}/run-${kind}.json`;
   // Steps carry argv arrays, never a shell string: ids, models and paths reach the program as they are.
@@ -527,7 +529,9 @@ export function createTick(cfg, { gh = realGh, now = Date.now } = {}) {
 
     // The events call pages through the whole history, so an issue an approver did not label is checked again only when
     // GitHub says the issue changed (a new label event bumps updatedAt).
-    const label = JSON.stringify(cfg.intakeLabel), seen = readJson(P.ignored, {}), open = JSON.parse(gh('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,title,updatedAt,labels', '--limit', '500')).filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
+    const label = JSON.stringify(cfg.intakeLabel), seen = readJson(P.ignored, {}), listed = JSON.parse(gh('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,title,updatedAt,labels', '--limit', '500'));
+    if (listed.length >= 500 && !warned.has(R)) { warned.add(R); log(`warning: ${R} has 500 or more open issues, so older ${cfg.intakeLabel} issues may not be seen`); }
+    const open = listed.filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
     for (const i of open) {
       if (b.jobs.some(j => j.issue === i.number) || (only && i.number !== only)) continue;
       const known = seen[i.number];

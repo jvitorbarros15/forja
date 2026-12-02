@@ -32,7 +32,7 @@ export function makeCtx(cfg, o = {}) {
     dry: !!o.dry, once: !!o.once, only: o.only ?? null, pending: o.pending ?? new Set(), mem: o.mem ?? {},
     launch: o.launch ?? launch,
   };
-  ctx.T = o.T ?? createTick(cfg, { gh: ctx.gh });
+  ctx.T = o.T ?? createTick(cfg, { gh: ctx.gh, log });
   ctx.notify = o.notify ?? (text => {
     if (ctx.dry) return log('[dry] notify:', text);
     mkdirSync(state, { recursive: true });
@@ -286,7 +286,9 @@ export function feedQueue(ctx) {
     const cur = readJson(P.queue, []), next = cur.filter(x => x !== n);
     if (next.length !== cur.length) writeJson(P.queue, next);
   });
-  const open = ghj('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,labels', '--limit', '500').filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)).map(i => i.number);
+  const listed = ghj('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,labels', '--limit', '500');
+  if (listed.length >= 500 && !mem.warnedCap) { mem.warnedCap = true; log(`warning: ${R} has 500 or more open issues, so the queue may undercount open ${cfg.intakeLabel} jobs`); }
+  const open = listed.filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)).map(i => i.number);
   const done = new Set(readJson(P.board, { jobs: [] }).jobs.filter(j => ['merged', 'deployed', 'needs-you', 'failed'].includes(j.stage)).map(j => j.issue));
   if (open.filter(n => !done.has(n)).length >= cfg.queue.max) return;
   for (const n of queue) {

@@ -376,6 +376,18 @@ test('feedQueue labels the first issue whose dependencies are closed', () => {
   assert.deepEqual(readJson(E.P.queue), [20]);
 });
 
+test('feedQueue warns once when the open-issue list hits the 500 limit', () => {
+  const E = mkEnv();
+  put(E.P.queue, [20]);
+  const full = Array.from({ length: 500 }, (_, i) => ({ number: i + 1, labels: [{ name: 'bug' }] }));
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? JSON.stringify(full) : a[1] === 'view' ? JSON.stringify({ state: 'OPEN', body: '', labels: [] }) : ''));
+  const ctx = E.ctx();
+  feedQueue(ctx);
+  ctx.mem.lastFeed = 0;
+  feedQueue(ctx);
+  assert.equal(E.logs.filter(l => /500 or more open issues/.test(l)).length, 1);
+});
+
 test('a step whose board write hits a busy lock does not stop the cycle or lose the other steps', async () => {
   const E = mkEnv(), file = `${E.J(40)}/after.md`;
   const T = { tick: () => ({ steps: [{ issue: 39, step: 'x', set: { note: 'a' } }, { issue: 40, step: 'y', do: [{ write: file, text: 'ran' }] }], waiting: [], ignored: [] }), setJob: () => { throw new Error('board lock busy'); } };
