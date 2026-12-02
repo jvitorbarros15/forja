@@ -43,6 +43,7 @@ const LIMIT_WAITS = 12, AGENT_WAIT = [0, 10];
 const later = (at, min) => new Date(at + min * MIN).toISOString();
 
 // When Claude says its limit resets: "resets 12:10am (America/New_York)" or "…|<epoch seconds>"; one hour when it gives no time.
+const MAX_STARTS = 3;
 export function limitReset(text, at = Date.now()) {
   const epoch = text.match(/\|(\d{10})\b/), m = text.match(/resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([\w/+-]+)\))?/i);
   if (epoch) return new Date(Number(epoch[1]) * 1e3).toISOString();
@@ -564,7 +565,16 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       const by = gh('api', `repos/${R}/issues/${i.number}/events`, '--paginate', '--jq', `.[]|select(.event=="labeled" and .label.name==${label})|.actor.login`).trim().split('\n').at(-1);
       if (!isApprover(by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: by || null }; ignored.push({ issue: i.number, labeledBy: by || null }); continue; }
       const job = { issue: i.number, round: 0 }, specModel = modelOf(cfg.models.spec, q);
-      steps.push({ issue: i.number, step: 'pickup', set: { ...(prior ? { ...RESTART, reviews: {}, workers: [], paused: false, retryAt: null, stepFails: null } : {}), title: i.title, stage: 'spec', round: 0, fails: 0, specModel, running: ['spec'] }, do: [...(prior ? [{ purge: i.number }] : []), agentDo('spec', specModel, job), ...(triageOn ? [bg('triage', i.number)] : [])], event: L('event.issueReceived') });
+      // An author who is not an approver can close and reopen an issue, or have it dropped and labeled again, to get a fresh spec
+      // as often as they like: after MAX_STARTS fresh jobs in a day the owner decides.
+      const starts = (prior?.starts ?? []).filter(x => Date.parse(x) > now() - 24 * 3600e3);
+      const fresh = { ...RESTART, reviews: {}, workers: [], paused: false, retryAt: null, stepFails: null };
+      if (prior && starts.length >= MAX_STARTS) {
+        const held = ask({ ...prior, ...fresh, round: 0 }, L('need.restartCap', { n: MAX_STARTS }), L('action.restartCap'));
+        steps.push({ issue: i.number, ...held, set: { ...fresh, round: 0, fails: 0, ...held.set }, event: L('event.restartCap') });
+        continue;
+      }
+      steps.push({ issue: i.number, step: 'pickup', set: { ...(prior ? fresh : {}), starts: [...starts, new Date(now()).toISOString()], title: i.title, stage: 'spec', round: 0, fails: 0, specModel, running: ['spec'] }, do: [...(prior ? [{ purge: i.number }] : []), agentDo('spec', specModel, job), ...(triageOn ? [bg('triage', i.number)] : [])], event: L('event.issueReceived') });
     }
 
     if (!dryRun && !only && JSON.stringify(kept) !== JSON.stringify(seen)) writeJson(P.ignored, kept);
@@ -594,6 +604,12 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       if (s.wait) waiting.push({ issue: job.issue, stage: job.stage, on: s.wait });
       else if (s.step === 'deploy') deploys.push(job);
       else steps.push({ issue: job.issue, ...s, ...(job.prCmd && CONSUMES.includes(s.step) ? { set: { ...s.set, prCmdAt: job.prCmd.at } } : {}) });
+    }
+    // The spec agent keeps reading the title the job was labeled with. An edit after that is only recorded, once, without its text.
+    for (const i of listed) {
+      const j = b.jobs.find(x => x.issue === i.number);
+      if (!j || ['merged', 'deployed', 'dropped', 'closed'].includes(j.stage) || typeof j.title !== 'string' || i.title === (j.titleSeen ?? j.title) || (only && i.number !== only) || steps.some(s => s.issue === i.number)) continue;
+      steps.push({ issue: i.number, step: 'titleEdited', set: { titleSeen: i.title }, event: L('event.titleEdited') });
     }
     if (deploys.length && canAutoDeploy(b, steps)) steps.push(deployStep(deploys));
     else for (const j of deploys) waiting.push({ issue: j.issue, stage: j.stage, on: 'owner' });

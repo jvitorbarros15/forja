@@ -90,12 +90,16 @@ const tokensOf = (u = {}) => {
   return { input, output, total: input + output };
 };
 
-// The spec agent reads only what the owner wrote: the title, and the body when an approver is its author. Never comments.
+// The spec agent reads only what the owner wrote: the title, and the body when an approver is its author. Never comments. The
+// file is a snapshot made once, at intake (the title is the one the job was labeled with), and a later edit of the issue by its
+// author is never read: only a fresh job, after a drop or a close, takes a new one.
 export function writeIssue(ctx, issue) {
-  const { cfg, P, L } = ctx, i = JSON.parse(ctx.gh('issue', 'view', String(issue), '-R', cfg.repo, '--json', 'title,body,author'));
-  const login = i.author?.login?.toLowerCase();
+  const { cfg, P, L } = ctx, file = `${P.jobs(issue)}/issue.md`;
+  if (existsSync(file)) return;
+  const i = JSON.parse(ctx.gh('issue', 'view', String(issue), '-R', cfg.repo, '--json', 'title,body,author')), login = i.author?.login?.toLowerCase();
+  const title = readJson(P.board, { jobs: [] }).jobs.find(j => j.issue === issue)?.title ?? i.title;
   mkdirSync(P.jobs(issue), { recursive: true });
-  writeFileSync(`${P.jobs(issue)}/issue.md`, `# ${i.title}\n\n${login && cfg.approvers.some(a => a.toLowerCase() === login) ? i.body : L('issue.bodyOmitted')}\n`);
+  writeFileSync(file, `# ${title}\n\n${login && cfg.approvers.some(a => a.toLowerCase() === login) ? i.body : L('issue.bodyOmitted')}\n`);
 }
 
 // Each agent gets its own process, so a runner restart (new code, a crash) does not cut a running agent short.
