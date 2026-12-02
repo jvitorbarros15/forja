@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 - 2026-12-02
+
+### Fixed
+
+- Agents are told to run check commands exactly as configured, so the advisor and reviewers can run the tests instead of being denied.
+
 ## 0.1.3 - 2026-12-02
 
 ### Security
