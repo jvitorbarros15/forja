@@ -587,3 +587,33 @@ test('init in repo mode without --commit commits nothing, and --commit is ignore
     assert.match(H.text(), /Skipped --commit/);
   } finally { rm(root); }
 });
+
+const sysOf = (gb, platform = 'linux', arch = 'x64') => ({ totalmem: () => gb * 1024 ** 3, platform: () => platform, arch: () => arch });
+const LIST = 'NAME                      ID              SIZE      MODIFIED\nllama3.2:3b               a80c4f17acd5    2.0 GB    2 days ago\nnomic-embed-text:latest   0a109f422b47    274 MB    3 weeks ago\n';
+
+test('detect reports the machine and the installed ollama models with recommendations', async () => {
+  const { project } = mkProject(null), calls = [];
+  const H = harness({
+    ghOut: () => '', sys: sysOf(16, 'darwin', 'arm64'),
+    exec: (c, a) => { calls.push([c, ...a]); return c === 'ollama' ? LIST : ''; },
+  });
+  H.o.env = { PATH: fakeBin(tmp(), 'ollama') };
+  assert.equal(await run(['detect', '--project', project], H.o), 0);
+  const d = JSON.parse(H.logs.join('\n'));
+  assert.deepEqual(d.machine, { ramGb: 16, platform: 'darwin', arch: 'arm64', appleSilicon: true, nvidiaVramGb: null });
+  assert.deepEqual(d.ollama.models, [{ name: 'llama3.2:3b', size: '2.0 GB', sizeGb: 2 }, { name: 'nomic-embed-text:latest', size: '274 MB', sizeGb: 0.27 }]);
+  assert.deepEqual(d.ollama.recommend.map(o => [o.kind, o.tag, !!o.recommended]), [['installed', 'llama3.2:3b', true], ['pull', 'qwen2.5:3b', false], ['pull', 'qwen2.5:7b', false], ['skip', null, false]]);
+  assert.deepEqual(calls[0], ['nvidia-smi', '--query-gpu=memory.total', '--format=csv,noheader,nounits']);
+  assert.deepEqual(calls[1], ['ollama', 'list']);
+});
+
+test('detect reads nvidia VRAM and skips ollama list when ollama is absent', async () => {
+  const { project } = mkProject(null), calls = [];
+  const H = harness({ ghOut: () => '', sys: sysOf(8), exec: (c, a) => { calls.push(c); return c === 'nvidia-smi' ? '8192\n' : ''; } });
+  H.o.env = { PATH: '' };
+  assert.equal(await run(['detect', '--project', project], H.o), 0);
+  const d = JSON.parse(H.logs.join('\n'));
+  assert.equal(d.machine.nvidiaVramGb, 8);
+  assert.deepEqual(d.ollama, { models: [], recommend: [{ kind: 'skip', tag: null }] });
+  assert.deepEqual(calls, ['nvidia-smi']);
+});

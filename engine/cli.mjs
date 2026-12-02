@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ConfigError, DEFAULTS, loadConfig, loadProjectConfig, localIgnored, mainDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
+import { machineInfo, parseOllamaList, recommend, runCmd } from './machine.mjs';
 import { IS_WIN, alive, killOne, killTree } from './platform.mjs';
 import { renderAgent, roles } from './registry.mjs';
 import { launch as realLaunch } from './runner.mjs';
@@ -58,17 +59,21 @@ const defaultBranchOf = (project, repo, tryGh) => {
 const notSetUp = project => !existsSync(`${project}/.forja/config.json`) && !existsSync(`${mainDirOf(project)}/.forja/config.json`);
 const scopesOf = text => (text.match(/Token scopes:\s*(.+)/)?.[1] ?? '').split(',').map(s => s.replace(/['"\s]/g, '')).filter(s => s && s !== 'none');
 
+const execOf = (o, env) => o.exec ?? ((c, a) => runCmd(c, a, env));
+
 async function detect(project, o) {
   const gh = o.gh ?? realGh, env = o.env ?? process.env, tryGh = (...a) => { try { return gh(...a); } catch { return ''; } };
   const pkg = path.join(project, 'package.json');
   let scripts = {}, config = null;
   try { scripts = JSON.parse(readFileSync(pkg, 'utf8')).scripts ?? {}; } catch {}
   try { config = JSON.parse(readFileSync(`${project}/.forja/config.json`, 'utf8')); } catch {}
-  const repo = repoOf(project);
+  const repo = repoOf(project), exec = execOf(o, env), hasOllama = !!which('ollama', env);
+  const machine = machineInfo(exec, o.sys), models = hasOllama ? parseOllamaList(exec('ollama', ['list'])) : [];
   return {
     repo, defaultBranch: defaultBranchOf(project, repo, tryGh), ghUser: tryGh('api', 'user', '--jq', '.login').trim() || null, ghScopes: scopesOf(tryGh('auth', 'status')),
     node: process.versions.node,
     clis: { ...Object.fromEntries(CLIS.map(c => [c, !!which(c, env)])), playwright: await playwrightOk(project) },
+    machine, ollama: { models, recommend: recommend(machine, models, hasOllama) },
     scripts, config,
   };
 }
