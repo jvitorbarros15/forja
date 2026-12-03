@@ -1,11 +1,10 @@
 // The forja command line, called by the slash commands.
 //   node cli.mjs detect|init|start|stop|status|doctor --project <dir>
 //   init takes --answers '<json>' or --answers-file <path>, and --no-gh to skip the labels.
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateLocal, migrateState, projectTop, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { machineInfo, parseOllamaList, recommend, runCmd } from './machine.mjs';
@@ -41,12 +40,13 @@ function resolveBin(bin, project, env) {
   return which(bin, env, [], project);
 }
 
-async function playwrightOk(project) {
-  try {
-    const file = createRequire(`${path.resolve(project)}/package.json`).resolve('playwright');
-    const pw = await import(pathToFileURL(file).href);
-    return existsSync((pw.chromium ?? pw.default?.chromium).executablePath());
-  } catch { return false; }
+// Read as data only: node_modules can be tracked by a branch, so nothing in the project is imported or run to find out. Playwright is
+// there when its package.json is, and the browser when the chromium folder of its cache is.
+function playwrightOk(project, env) {
+  try { if (JSON.parse(readFileSync(`${project}/node_modules/playwright/package.json`, 'utf8')).name !== 'playwright') return false; } catch { return false; }
+  const home = os.homedir(), set = env.PLAYWRIGHT_BROWSERS_PATH;
+  const cache = set && set !== '0' ? set : IS_WIN ? `${env.LOCALAPPDATA ?? `${home}/AppData/Local`}/ms-playwright` : process.platform === 'darwin' ? `${home}/Library/Caches/ms-playwright` : `${env.XDG_CACHE_HOME ?? `${home}/.cache`}/ms-playwright`;
+  try { return readdirSync(cache).some(d => /^chromium(_headless_shell)?-\d+/.test(d)); } catch { return false; }
 }
 
 const repoOf = project => {
@@ -74,7 +74,7 @@ async function detect(project, o) {
   return {
     repo, defaultBranch: defaultBranchOf(project, repo, tryGh), ghUser: tryGh('api', 'user', '--jq', '.login').trim() || null, ghScopes: scopesOf(tryGh('auth', 'status')),
     node: process.versions.node,
-    clis: { ...Object.fromEntries(CLIS.map(c => [c, !!which(c, env, [], project)])), playwright: await playwrightOk(project) },
+    clis: { ...Object.fromEntries(CLIS.map(c => [c, !!which(c, env, [], project)])), playwright: playwrightOk(project, env) },
     machine, ollama: { models, recommend: recommend(machine, models, hasOllama) },
     scripts, config,
   };
@@ -387,7 +387,7 @@ async function doctor(project, o, L, out) {
       add('ok', L('cli.doctor.skills', { n: rs.length }));
     } catch (e) { add('FAIL', L('cli.doctor.skillsBad', { why: first(e) })); }
   }
-  const pw = await playwrightOk(project);
+  const pw = playwrightOk(project, env);
   add(pw ? 'ok' : 'warn', L(pw ? 'cli.doctor.playwright' : 'cli.doctor.playwrightMissing'));
 
   const failed = rows.filter(r => r === 'FAIL').length;

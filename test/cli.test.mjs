@@ -252,6 +252,30 @@ test('detect works on a bare folder', async () => {
   assert.deepEqual([d.repo, d.ghUser, d.ghScopes, d.scripts], [null, null, [], {}]);
 });
 
+test('detect and doctor never import code from the project: a tracked node_modules/playwright is only read as data', async () => {
+  const { root, project } = mkProject(), marker = `${root}/ran.txt`, cache = `${root}/browsers`;
+  put(`${project}/node_modules/playwright/package.json`, { name: 'playwright', version: '1.0.0', main: 'index.js' });
+  put(`${project}/node_modules/playwright/index.js`, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); exports.chromium = { executablePath: () => ${JSON.stringify(project)} };\n`);
+  put(`${project}/package.json`, { devDependencies: { playwright: '1.0.0' } });
+  g(project, 'add', '-f', '-A');
+  g(project, 'commit', '-qm', 'Add playwright');
+  const env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude'), PLAYWRIGHT_BROWSERS_PATH: cache };
+  const D = harness({ ghOut: () => '' });
+  D.o.env = env;
+  assert.equal(await run(['detect', '--project', project], D.o), 0);
+  assert.equal(JSON.parse(D.logs.join('\n')).clis.playwright, false);
+  const C = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+  C.o.env = env;
+  await run(['doctor', '--project', project], C.o);
+  assert.equal(existsSync(marker), false);
+  mkdirSync(`${cache}/chromium-1234`, { recursive: true });
+  const D2 = harness({ ghOut: () => '' });
+  D2.o.env = env;
+  assert.equal(await run(['detect', '--project', project], D2.o), 0);
+  assert.equal(JSON.parse(D2.logs.join('\n')).clis.playwright, true);
+  assert.equal(existsSync(marker), false);
+});
+
 test('start refuses to run until .forja/config.json is merged into forja-main, while status and stop still work', async () => {
   const { root, project } = mkRepo(), H = harness(), config = readJson(`${project}/.forja/config.json`);
   g(project, 'rm', '-q', '--cached', '.forja/config.json');
