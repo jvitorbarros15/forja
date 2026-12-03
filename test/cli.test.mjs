@@ -14,8 +14,15 @@ const REPO = resolve(import.meta.dirname, '..').replaceAll('\\', '/');
 Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
 const put = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === 'string' ? v : JSON.stringify(v)); };
 const tmp = () => mkdtempSync(`${tmpdir()}/forja-cli-`).replaceAll('\\', '/');
-const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const CONFIG = { repo: 'o/r', approvers: ['Owner'] };
+// A merged repo config is the one committed at forja-main's HEAD.
+const putMain = (main, config) => {
+  put(`${main}/.forja/config.json`, config);
+  if (!existsSync(`${main}/.git`)) g(main, 'init', '-q', '-b', 'main');
+  g(main, 'add', '-A');
+  g(main, 'commit', '-q', '--allow-empty', '-m', 'Merge');
+};
 
 function fakeBin(dir, ...names) {
   mkdirSync(dir, { recursive: true });
@@ -36,7 +43,7 @@ function mkProject(config = CONFIG) {
 
 function mkRepo() {
   const root = tmp(), origin = `${root}/origin.git`, project = `${root}/proj`;
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin], { windowsHide: true });
   put(`${project}/README.md`, 'a\n');
   put(`${project}/.forja/config.json`, { ...CONFIG, server: { port: 43100 + Math.floor(Math.random() * 800), host: '127.0.0.1' } });
   g(project, 'init', '-q', '-b', 'main');
@@ -148,20 +155,20 @@ test('doctor passes with every tool present and fails on a missing check command
   assert.equal(await run(['doctor', '--project', project], Hmain.o), 1, Hmain.text());
   assert.match(Hmain.text(), /\[FAIL\] The configuration is not valid:\n {2}\.forja\/config\.json is not in forja-main/);
 
-  put(`${main}/.forja/config.json`, { ...CONFIG, goldfish: false });
+  putMain(main, { ...CONFIG, goldfish: false });
   const Hmerged = harness({ ghOut: () => "Token scopes: 'repo'\n" });
   Hmerged.o.env = H.o.env;
   assert.equal(await run(['doctor', '--project', project], Hmerged.o), 0, Hmerged.text());
   assert.doesNotMatch(Hmerged.text(), /not in forja-main/);
   assert.doesNotMatch(Hmerged.text(), /goldfish is enabled/);
 
-  put(`${main}/.forja/config.json`, { ...CONFIG, vendors: { codex: { enabled: true } }, models: { goldfish: ['codex:sol'] } });
+  putMain(main, { ...CONFIG, vendors: { codex: { enabled: true } }, models: { goldfish: ['codex:sol'] } });
   const Hgold = harness({ ghOut: () => "Token scopes: 'repo'\n" });
   Hgold.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude', 'codex', 'node') };
   assert.equal(await run(['doctor', '--project', project], Hgold.o), 0, Hgold.text());
   assert.doesNotMatch(Hgold.text(), /goldfish is enabled/);
 
-  put(`${main}/.forja/config.json`, { ...CONFIG, vendors: { gemini: { enabled: true } } });
+  putMain(main, { ...CONFIG, vendors: { gemini: { enabled: true } } });
   const Hgem = harness({ ghOut: () => "Token scopes: 'repo'\n" });
   Hgem.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude', 'gemini', 'node') };
   assert.equal(await run(['doctor', '--project', project], Hgem.o), 0, Hgem.text());
@@ -510,7 +517,7 @@ test('doctor reports the active config source and the file it reads', async () =
   const repo = mkProject(CONFIG), H2 = harness({ ghOut: () => "Token scopes: 'repo'\n" });
   H2.o.env = H.o.env;
   try {
-    put(`${repo.root}/proj-forja-wt/forja-main/.forja/config.json`, CONFIG);
+    putMain(`${repo.root}/proj-forja-wt/forja-main`, CONFIG);
     await run(['doctor', '--project', repo.project], H2.o);
     assert.match(H2.text(), /\[ok\] config source: repo \(.*proj-forja-wt\/forja-main\/\.forja\/config\.json\)/);
   } finally { rm(repo.root); }
@@ -522,7 +529,7 @@ test('doctor warns that the local config is ignored once forja-main has a merged
   put(`${project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local' });
   H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
   try {
-    put(`${root}/proj-forja-wt/forja-main/.forja/config.json`, CONFIG);
+    putMain(`${root}/proj-forja-wt/forja-main`, CONFIG);
     await run(['doctor', '--project', project], H.o);
     assert.match(H.text(), /\[ok\] config source: repo/);
     assert.match(H.text(), /\[warn\] The local config .* is ignored/);
@@ -611,7 +618,7 @@ test('init --commit leaves a changed .gitignore out of the commit', async () => 
 test('init --commit pushes to the remote whose URL matches the repo, else origin', async () => {
   const { root, project } = mkRepo(), origin = `${root}/origin.git`, mine = `${root}/o/r.git`;
   dropConfig(project);
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', mine]);
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', mine], { windowsHide: true });
   g(project, 'push', '-q', mine, 'main');
   g(project, 'remote', 'add', 'upstream', mine);
   const before = g(origin, 'rev-parse', 'main').trim();

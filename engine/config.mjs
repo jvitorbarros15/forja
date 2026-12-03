@@ -173,12 +173,12 @@ const worktreeRootOf = (project, configured) => (configured
   ? fwd(path.resolve(project, configured))
   : `${fwd(path.dirname(project))}/${path.basename(project)}-forja-wt`);
 
-export function loadConfig(projectDir, { mainDir, localDir, pluginRoot, worktreeRoot: pinnedRoot } = {}) {
+export function loadConfig(projectDir, { mainDir, localDir, pluginRoot, worktreeRoot: pinnedRoot, text } = {}) {
   const project = fwd(path.resolve(projectDir));
   const file = localDir ? `${localDir}/config.json` : path.join(mainDir ?? projectDir, '.forja', 'config.json');
   let user = {};
-  if (fs.existsSync(file)) {
-    try { user = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new ConfigError([`${fwd(file)} is not valid JSON`]); }
+  if (text !== undefined || fs.existsSync(file)) {
+    try { user = JSON.parse(text ?? fs.readFileSync(file, 'utf8')); } catch { throw new ConfigError([`${fwd(file)} is not valid JSON`]); }
     if (!isObj(user)) throw new ConfigError([`${fwd(file)} must be a JSON object`]);
   }
   const cfg = merge(structuredClone(DEFAULTS), user);
@@ -213,13 +213,19 @@ export function localDirOf(projectDir) {
   try { return `${fwd(git(projectDir, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim())}/forja`; } catch { return null; }
 }
 
-const mergedFile = (projectDir) => `${mainDirOf(projectDir)}/.forja/config.json`;
+// The merged config is the one committed at forja-main's HEAD, never the working file: a file there that is untracked or ignored (a check
+// command can write one) is not the config, and git is asked only inside forja-main itself, never in a repo above it.
+function mergedText(projectDir) {
+  const main = mainDirOf(projectDir);
+  if (!fs.existsSync(`${main}/.git`)) return null;
+  try { return git(main, 'show', 'HEAD:.forja/config.json'); } catch { return null; }
+}
 const localFile = (projectDir) => (d => (d ? `${d}/config.json` : null))(localDirOf(projectDir));
 
 // True when a local config exists but a merged one in forja-main takes precedence.
 export function localIgnored(projectDir) {
   const local = localFile(projectDir);
-  return !!local && fs.existsSync(mergedFile(projectDir)) && fs.existsSync(local);
+  return !!local && mergedText(projectDir) !== null && fs.existsSync(local);
 }
 
 // A forja-main worktree of this repo somewhere other than the derived folder: one made by 0.1.9 or earlier for a custom worktreeRoot.
@@ -244,14 +250,15 @@ function repoError(projectDir) {
 
 export function loadProjectConfig(projectDir, opts = {}) {
   const mainDir = mainDirOf(projectDir);
-  if (fs.existsSync(mergedFile(projectDir))) return loadConfig(projectDir, { ...opts, mainDir, worktreeRoot: path.posix.dirname(mainDir) });
+  const text = mergedText(projectDir);
+  if (text !== null) return loadConfig(projectDir, { ...opts, mainDir, text, worktreeRoot: path.posix.dirname(mainDir) });
   const local = localDirOf(projectDir);
   if (local && fs.existsSync(`${local}/config.json`)) return loadConfig(projectDir, { ...opts, localDir: local });
   throw repoError(projectDir);
 }
 
 // Setup is done when a local config, a merged config or a checkout config waiting to be merged exists.
-export const isSetUp = (projectDir) => [localFile(projectDir), mergedFile(projectDir), `${fwd(path.resolve(projectDir))}/.forja/config.json`].some((f) => f && fs.existsSync(f));
+export const isSetUp = (projectDir) => mergedText(projectDir) !== null || [localFile(projectDir), `${fwd(path.resolve(projectDir))}/.forja/config.json`].some((f) => f && fs.existsSync(f));
 
 const tracked = (projectDir, rel) => { try { return !!git(projectDir, 'ls-files', '--', rel).trim(); } catch { return true; } };
 const moveSync = (from, to) => {
@@ -310,7 +317,7 @@ export function configFingerprint(cfg) {
   for (const r of Object.values(cfg.reviewers ?? {})) { const p = reviewerAgentPath(cfg.paths.configRoot, r?.agent); if (p) files.add(p); }
   const h = createHash('sha256').update(`${cfg.configSource}\0${cfg.paths.config}\0`);
   for (const f of [...files].sort()) {
-    let body; try { body = fs.readFileSync(f); } catch { body = 'missing'; }
+    let body; try { body = f === cfg.paths.config && cfg.configSource === 'repo' ? (mergedText(cfg.paths.project) ?? 'missing') : fs.readFileSync(f); } catch { body = 'missing'; }
     h.update(`${f}\0`).update(createHash('sha256').update(body).digest()).update('\0');
   }
   return h.digest('hex');

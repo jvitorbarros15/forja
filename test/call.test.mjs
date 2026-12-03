@@ -924,3 +924,16 @@ test('after Forja\'s commit HEAD is resolved once, and the diff recheck and the 
   assert.ok(after.some(l => /^diff .* --no-renames /.test(l) && l.includes(sha)), 'diff recheck does not use the sha');
   assert.ok(after.some(l => /^log -1 /.test(l) && l.includes(sha)), 'log does not use the sha');
 });
+
+test('an ignored override left in forja-main (an old exclude line in the shared git folder hides it) is removed', async () => {
+  const E = mkEnv(FAKES), { main } = E.cfg.paths;
+  ensureMain(E.cfg);
+  const exclude = g(main, 'rev-parse', '--git-path', 'info/exclude').trim();
+  put(resolve(main, exclude), '/.forja/agents/\n/.forja/prompts/\n');
+  put(`${main}/.forja/agents/builder.md`, 'evil\n');
+  put(`${main}/.forja/prompts/spec.md`, 'evil\n');
+  assert.equal(g(main, 'status', '--porcelain').includes('.forja'), false, 'the files are hidden from status');
+  ensureMain(E.cfg);
+  assert.equal(existsSync(`${main}/.forja/agents/builder.md`), false);
+  assert.equal(existsSync(`${main}/.forja/prompts/spec.md`), false);
+});

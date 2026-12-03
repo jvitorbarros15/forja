@@ -1,5 +1,5 @@
 // Table tests for the step decider. Each env is a temp project with its own .forja/config.json and state dir; gh is a fake.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -386,7 +386,7 @@ test('the board keeps every change when several processes write at once; a worke
     const { createTick } = await import(${JSON.stringify(new URL('../engine/tick.mjs', import.meta.url).href)});
     const T = createTick(loadConfig(${JSON.stringify(E.project)}, { pluginRoot: ${JSON.stringify(REPO)} }));
     for (let i = 0; i < 8; i++) T.setJob(72, j => ({ note: String(j.events.length) }), 'w' + process.argv[1] + '-' + i);`;
-  await Promise.all([1, 2, 3, 4, 5].map(w => new Promise((ok, bad) => execFile(process.execPath, ['--input-type=module', '-e', code, String(w)], e => (e ? bad(e) : ok())))));
+  await Promise.all([1, 2, 3, 4, 5].map(w => new Promise((ok, bad) => execFile(process.execPath, ['--input-type=module', '-e', code, String(w)], { windowsHide: true }, e => (e ? bad(e) : ok())))));
   const board = () => JSON.parse(readFileSync(E.P.board, 'utf8'));
   const j = board().jobs.find(x => x.issue === 72);
   assert.equal(j.events.length, 40);
@@ -843,8 +843,10 @@ test('the tick returns the unchanged result shape and holds Claude steps while C
 
 test('the set command writes the board from the CLI', { timeout: 60e3 }, async () => {
   const C = mkEnv(MULTI);
-  put(`${C.cfg.paths.main}/.forja/config.json`, MULTI);
-  const out = await new Promise((ok, bad) => execFile(process.execPath, [`${REPO}/engine/tick.mjs`, '--project', C.project, 'set', '5', '{"note":"hi"}', '--event', 'went'], (e, so) => (e ? bad(e) : ok(so))));
+  const main = C.cfg.paths.main;
+  put(`${main}/.forja/config.json`, MULTI);
+  for (const a of [['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'Add config']]) execFileSync('git', ['-C', main, ...a], { windowsHide: true });
+  const out = await new Promise((ok, bad) => execFile(process.execPath, [`${REPO}/engine/tick.mjs`, '--project', C.project, 'set', '5', '{"note":"hi"}', '--event', 'went'], { windowsHide: true }, (e, so) => (e ? bad(e) : ok(so))));
   assert.ok(out.trim().endsWith('5.json'));
   const j = JSON.parse(readFileSync(C.P.board, 'utf8')).jobs[0];
   assert.deepEqual([j.issue, j.note, j.events[0].text], [5, 'hi', 'went']);

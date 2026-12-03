@@ -15,9 +15,9 @@ import { ensureMain } from '../engine/worktree.mjs';
 const REPO = resolve(import.meta.dirname, '..').replaceAll('\\', '/'), FAKE = `${REPO}/test/fixtures/fake-cli.mjs`;
 Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
 const put = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === 'string' ? v : JSON.stringify(v)); };
-const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const rd = p => readFileSync(p, 'utf8');
-const deadPid = () => spawnSync(process.execPath, ['-e', '0']).pid;
+const deadPid = () => spawnSync(process.execPath, ['-e', '0'], { windowsHide: true }).pid;
 const now = () => new Date().toISOString();
 
 const CONFIG = { repo: 'o/r', approvers: ['Owner'], language: 'en', vendors: { claude: { bin: FAKE } } };
@@ -26,7 +26,7 @@ const CONFIG = { repo: 'o/r', approvers: ['Owner'], language: 'en', vendors: { c
 function mkEnv(config = CONFIG) {
   const root = mkdtempSync(`${tmpdir()}/forja-run-`).replaceAll('\\', '/'), origin = `${root}/origin.git`, project = `${root}/proj`, br = config.defaultBranch ?? 'main';
   const local = config.configSource === 'local';
-  execFileSync('git', ['init', '-q', '--bare', '-b', br, origin]);
+  execFileSync('git', ['init', '-q', '--bare', '-b', br, origin], { windowsHide: true });
   put(`${project}/README.md`, 'a\n');
   if (!local) put(`${project}/.forja/config.json`, config);
   g(project, 'init', '-q', '-b', br);
@@ -140,8 +140,11 @@ test('a cycle reads the merged config: a changed forja-main is reset first, exce
   const file = `${E.cfg.paths.main}/.forja/config.json`, tampered = () => put(file, { ...CONFIG, approvers: [] });
   tampered();
   put(`${E.state}/run-deploy.json`, { kind: 'deploy', status: 'running', pid: process.pid, startedAt: now() });
+  // The config is the one committed at forja-main's HEAD: an edit in the working file is never read, and it is reset once no deploy runs.
   const held = await runCycle(E.project, E.opts);
-  assert.match(held.error, /approvers/);
+  assert.equal(held.error, null);
+  assert.deepEqual(readJson(file).approvers, []);
+  assert.deepEqual(loadProjectConfig(E.project).approvers, ['Owner']);
   rmSync(`${E.state}/run-deploy.json`);
   const ok = await runCycle(E.project, E.opts);
   assert.equal(ok.error, null);
@@ -172,7 +175,7 @@ test('scanAgents marks dead worker gone and frees slot', () => {
 });
 
 test('reapAgents kills an old-round agent and its claude child, only when the start time verifies', { timeout: 60e3 }, async () => {
-  const E = mkEnv(), ctx = E.ctx(), spawnFake = () => spawn(process.execPath, [FAKE], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const E = mkEnv(), ctx = E.ctx(), spawnFake = () => spawn(process.execPath, [FAKE], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
   const closed = c => new Promise(r => c.on('close', r)), alive = c => c.exitCode === null && c.signalCode === null;
   const [a, ac, b, bc] = [spawnFake(), spawnFake(), spawnFake(), spawnFake()];
   try {
@@ -234,7 +237,7 @@ test('execStep sets deploy command running before the call and passes bg argumen
 });
 
 test('second runner on same project exits with lock error', { timeout: 60e3 }, async () => {
-  const E = mkEnv(), errs = [], holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+  const E = mkEnv(), errs = [], holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true });
   E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
   try {
     put(`${E.state}/.runner.lock`, String(holder.pid));
@@ -520,7 +523,7 @@ test('acquireLock is atomic across concurrent processes and takes over a dead PI
       process.stdin.resume();
       process.stdin.on('end', () => { rel(); process.exit(0); });
     } catch (e) { console.log('err:' + e.message); }`;
-  const kids = [1, 2, 3, 4].map(() => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'pipe', 'pipe'] }));
+  const kids = [1, 2, 3, 4].map(() => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }));
   const line = c => new Promise((ok, bad) => {
     let out = '', err = '';
     c.stdout.on('data', d => { out += d; if (out.includes('\n')) ok(out.trim()); });
@@ -540,7 +543,7 @@ test('acquireLock is atomic across concurrent processes and takes over a dead PI
 });
 
 test('execStep stop kills the job processes and closes its workers; purge removes its job folder', { timeout: 60e3 }, async () => {
-  const E = mkEnv(), ctx = E.ctx(), spawnFake = () => spawn(process.execPath, [FAKE], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const E = mkEnv(), ctx = E.ctx(), spawnFake = () => spawn(process.execPath, [FAKE], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
   const closed = c => new Promise(r => c.on('close', r)), dead = c => Promise.race([closed(c), new Promise((_, no) => setTimeout(() => no(new Error('not killed')), 5000))]);
   const [agent, child, step, other] = [spawnFake(), spawnFake(), spawnFake(), spawnFake()];
   try {

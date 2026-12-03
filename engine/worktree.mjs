@@ -57,9 +57,12 @@ function syncDeps(cfg) {
 }
 
 // forja-main belongs to Forja: what an agent, a vendor CLI or an install left in it is discarded, so the config and the agent
-// overrides read from it are the merged ones. Ignored files and node_modules stay.
+// overrides read from it are the merged ones. Ignored files stay, except under .forja; node_modules stays.
 export function cleanMain(main, state = null) {
   if (!existsSync(`${main}/.git`) || deploying(state)) return;
+  // What is read from .forja here is the merged config and its overrides. An exclude line in the shared git folder (older versions
+  // added /.forja/) hides files there from status, so everything untracked under .forja goes, ignored or not.
+  if (existsSync(`${main}/.forja`)) git(main, 'clean', '-qfdx', '--', '.forja');
   if (!git(main, 'status', '--porcelain').split('\n').some(l => l.trim() && !/^\?\? node_modules\/?$/.test(l))) return;
   git(main, 'reset', '-q', '--hard', 'HEAD');
   git(main, 'clean', '-qfd', '-e', 'node_modules', '-e', '.pnp.*');

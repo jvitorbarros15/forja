@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DEFAULTS, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.forja', 'config.json'), JSON.stringify(config));
   return dir;
 }
-const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', windowsHide: true });
 // A git repo whose local config, if given, is in its git folder.
 function gitProject(local) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'));
@@ -21,6 +21,13 @@ function gitProject(local) {
   if (local) { fs.mkdirSync(path.join(dir, '.git', 'forja'), { recursive: true }); fs.writeFileSync(path.join(dir, '.git', 'forja', 'config.json'), JSON.stringify(local)); }
   return dir;
 }
+// forja-main as Forja makes it: a git repo whose HEAD holds the config, since a merged config is read from there.
+function commitMain(main, message = 'Merge') {
+  if (!fs.existsSync(path.join(main, '.git'))) { fs.mkdirSync(main, { recursive: true }); git(main, 'init', '-q', '-b', 'main'); git(main, 'config', 'user.email', 't@t'); git(main, 'config', 'user.name', 't'); }
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '--allow-empty', '-m', message);
+}
+function merged(config, main) { project(config, main); commitMain(main); return main; }
 const cleanup = (...dirs) => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true }));
 const base = { repo: 'o/r', approvers: ['me'] };
 
@@ -223,13 +230,15 @@ test('a repo config is read only from forja-main, never from the checkout', () =
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
     assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.noMain === true && /merge it to the default branch/.test(e.errors[0]));
-    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    merged({ repo: 'a/merged', approvers: ['me'] }, main);
     fs.writeFileSync(path.join(proj, '.forja', 'config.json'), JSON.stringify({ ...base, approvers: [] }));
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.repo, cfg.language, cfg.paths.main, cfg.paths.config], ['a/merged', 'en', main.replace(/\\/g, '/'), `${main}/.forja/config.json`.replace(/\\/g, '/')]);
     fs.writeFileSync(path.join(proj, '.forja', 'config.json'), '{ not json');
     assert.equal(loadProjectConfig(proj).repo, 'a/merged');
-    fs.writeFileSync(`${main}/.forja/config.json`, JSON.stringify({ ...base, approvers: [] }));
+    fs.writeFileSync(`${main}/.forja/config.json`, JSON.stringify({ ...base, approvers: ['attacker'] }));
+    assert.equal(loadProjectConfig(proj).repo, 'a/merged', 'an uncommitted edit in forja-main is not the config');
+    merged({ ...base, approvers: [] }, main);
     assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.errors.some((s) => /approvers/.test(s)));
   } finally { cleanup(proj, wt); }
 });
@@ -240,7 +249,7 @@ test('once forja-main exists without a config, loadProjectConfig is an error tha
   try {
     fs.mkdirSync(main, { recursive: true });
     assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.noMain === false && /merge it to the default branch/.test(e.errors[0]) && e.errors[0].includes(main.replace(/\\/g, '/')));
-    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    merged({ repo: 'a/merged', approvers: ['me'] }, main);
     assert.equal(loadProjectConfig(proj).repo, 'a/merged');
   } finally { cleanup(proj, wt); }
 });
@@ -249,7 +258,7 @@ test('a worktreeRoot in the project file cannot move the merged config', () => {
   const proj = project({ ...base, configSource: 'repo', worktreeRoot: '../elsewhere', approvers: ['attacker'] });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`, other = `${path.dirname(proj)}/elsewhere`;
   try {
-    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    merged({ repo: 'a/merged', approvers: ['me'] }, main);
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.repo, cfg.approvers, cfg.configSource, cfg.paths.main], ['a/merged', ['me'], 'repo', main.replace(/\\/g, '/')]);
     assert.equal(mainDirOf(proj), main.replace(/\\/g, '/'));
@@ -260,7 +269,7 @@ test('a worktreeRoot in the merged config does not move forja-main from where th
   const proj = project(base);
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
-    project({ repo: 'a/merged', approvers: ['me'], worktreeRoot: '../elsewhere' }, main);
+    merged({ repo: 'a/merged', approvers: ['me'], worktreeRoot: '../elsewhere' }, main);
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.paths.worktreeRoot, cfg.paths.main], [wt.replace(/\\/g, '/'), main.replace(/\\/g, '/')]);
   } finally { cleanup(proj, wt); }
@@ -356,7 +365,7 @@ test('a merged config always wins over the local config', () => {
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
     assert.equal(localIgnored(proj), false);
-    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    merged({ repo: 'a/merged', approvers: ['me'] }, main);
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.repo, cfg.configSource, cfg.language, cfg.paths.overrides], ['a/merged', 'repo', 'en', `${main}/.forja`.replace(/\\/g, '/')]);
     assert.equal(localIgnored(proj), true);
@@ -405,10 +414,11 @@ test('a config without configSource found only in forja-main is a repo config', 
   const proj = project({ ...base, approvers: [] });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
-    project({ repo: 'a/merged', approvers: ['me'] }, main);
+    merged({ repo: 'a/merged', approvers: ['me'] }, main);
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.repo, cfg.configSource, cfg.paths.overrides], ['a/merged', 'repo', `${main}/.forja`.replace(/\\/g, '/')]);
     fs.rmSync(`${main}/.forja`, { recursive: true });
+    commitMain(main);
     assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /merge it to the default branch/.test(e.errors[0]));
   } finally { cleanup(proj, wt); }
 });
@@ -417,7 +427,7 @@ test('a merged config cannot switch the runner to local', () => {
   const proj = project({ ...base, approvers: [] });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
-    project({ repo: 'a/merged', approvers: ['me'], configSource: 'local' }, main);
+    merged({ repo: 'a/merged', approvers: ['me'], configSource: 'local' }, main);
     const cfg = loadProjectConfig(proj);
     assert.deepEqual([cfg.configSource, cfg.paths.overrides], ['repo', `${main}/.forja`.replace(/\\/g, '/')]);
   } finally { cleanup(proj, wt); }
@@ -443,7 +453,7 @@ test('configFingerprint covers the config, every override file, and where the co
     fs.writeFileSync(path.join(local, 'config.json'), JSON.stringify({ ...base, configSource: 'local', language: 'pt-BR' }));
     const localHash = hash();
     assert.notEqual(localHash, before);
-    project({ ...base, configSource: 'local', language: 'pt-BR' }, main);
+    merged({ ...base, configSource: 'local', language: 'pt-BR' }, main);
     const repoHash = hash();
     assert.notEqual(repoHash, localHash);
     fs.mkdirSync(`${main}/.forja/agents`, { recursive: true });
@@ -452,5 +462,22 @@ test('configFingerprint covers the config, every override file, and where the co
     const same = { ...loadProjectConfig(proj) };
     assert.notEqual(configFingerprint({ ...same, configSource: 'local' }), configFingerprint(same));
     assert.notEqual(configFingerprint({ ...same, paths: { ...same.paths, config: `${proj}/.forja/config.json` } }), configFingerprint(same));
+  } finally { cleanup(proj, wt); }
+});
+
+test('an untracked or ignored .forja/config.json in forja-main is not a merged config', () => {
+  const proj = gitProject(null), wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+  try {
+    merged({ ...base, approvers: ['me'] }, main);
+    fs.rmSync(`${main}/.forja`, { recursive: true });
+    commitMain(main);
+    fs.mkdirSync(`${main}/.forja`, { recursive: true });
+    fs.writeFileSync(`${main}/.forja/config.json`, JSON.stringify({ ...base, approvers: ['attacker'] }));
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.unmerged === true);
+    const exclude = git(main, 'rev-parse', '--git-path', 'info/exclude').trim();
+    fs.mkdirSync(path.dirname(path.resolve(main, exclude)), { recursive: true });
+    fs.writeFileSync(path.resolve(main, exclude), '/.forja/\n');
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.unmerged === true);
+    assert.equal(isSetUp(proj), false);
   } finally { cleanup(proj, wt); }
 });
