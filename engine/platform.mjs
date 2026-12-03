@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, openSync, symlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, openSync, realpathSync, symlinkSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { basename, win32 } from 'node:path';
 
@@ -8,11 +8,13 @@ export const IS_WIN = process.platform === 'win32';
 // Windows starts a bare program name from the working directory before PATH, and Forja's processes run with the project
 // folder (a checked-out branch) as their working directory. So a bare name is resolved once to an absolute path, from PATH
 // entries that are absolute and outside the working directory (tasklist, taskkill and powershell from System32 first).
+// Both sides are compared as real paths (a short 8.3 name or a link into the folder is still inside it) when they exist.
+const real = p => { try { return realpathSync.native(p); } catch { return p; } };
 export function safePathDirs({ env = process.env, cwd = process.cwd() } = {}) {
-  const here = win32.resolve(cwd).toLowerCase(), atRoot = win32.parse(here).root === here;
+  const here = win32.resolve(real(win32.resolve(cwd))).toLowerCase(), atRoot = win32.parse(here).root === here;
   return (env.PATH ?? env.Path ?? '').split(';').map(d => d.trim().replace(/^"|"$/g, '')).filter(d => {
     if (!d || !win32.isAbsolute(d)) return false;
-    const dir = win32.resolve(d).toLowerCase(), rel = win32.relative(here, dir);
+    const dir = win32.resolve(real(win32.resolve(d))).toLowerCase(), rel = win32.relative(here, dir);
     const inside = rel !== '' && !win32.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..\\');
     return dir !== here && (atRoot || !inside);
   });

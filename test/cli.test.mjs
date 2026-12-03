@@ -14,7 +14,8 @@ import { createMain, ensureMain } from '../engine/worktree.mjs';
 const REPO = resolve(import.meta.dirname, '..').replaceAll('\\', '/');
 Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
 const put = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === 'string' ? v : JSON.stringify(v)); };
-const tmp = () => mkdtempSync(`${tmpdir()}/forja-cli-`).replaceAll('\\', '/');
+// Canonical (macOS /var is /private/var, a Windows temp folder can be an 8.3 name): the engine prints the paths git reports.
+const tmp = () => canon(mkdtempSync(`${tmpdir()}/forja-cli-`));
 const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const CONFIG = { repo: 'o/r', approvers: ['Owner'] };
 // A merged repo config is the one committed at forja-main's HEAD.

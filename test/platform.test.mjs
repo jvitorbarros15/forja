@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { IS_WIN, alive, aliveAsync, exe, findExe, runAsync, killOne, killTree, spawnDetached, linkDir, notify } from '../engine/platform.mjs';
+import { IS_WIN, alive, aliveAsync, exe, findExe, runAsync, killOne, killTree, spawnDetached, linkDir, notify, safePathDirs } from '../engine/platform.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'forja-plat-'));
 
@@ -135,6 +135,16 @@ test('findExe skips the working directory, its subfolders and relative PATH entr
   const o = { env: WIN, cwd: 'C:\\proj', exists: has('c:\\proj\\gh.exe', 'c:\\proj\\node_modules\\.bin\\gh.exe', 'bin\\gh.exe', 'c:\\tools\\gh.exe') };
   assert.equal(findExe('gh', o), 'C:\\tools\\gh.exe');
   assert.throws(() => findExe('gh', { ...o, exists: has('c:\\proj\\gh.exe', 'bin\\gh.exe') }), e => e.code === 'ENOENT');
+});
+
+test('safePathDirs treats a PATH entry reaching into the working directory through a link as inside it', { skip: !IS_WIN }, () => {
+  const base = tmp(), proj = join(base, 'proj'), tools = join(base, 'tools'), link = join(base, 'link');
+  mkdirSync(join(proj, 'bin'), { recursive: true });
+  mkdirSync(tools);
+  symlinkSync(join(proj, 'bin'), link, 'junction');
+  try {
+    assert.deepEqual(safePathDirs({ env: { PATH: [link, tools].join(';') }, cwd: proj }), [tools]);
+  } finally { try { unlinkSync(link); } catch {} rmSync(base, { recursive: true, force: true }); }
 });
 
 test('findExe takes tasklist, taskkill and powershell from the system folders first', () => {
