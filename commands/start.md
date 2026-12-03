@@ -1,6 +1,6 @@
 ---
 description: Start the Forja runner and the local dashboard for this repo
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" start:*)
 ---
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" start --project "$PWD"`.

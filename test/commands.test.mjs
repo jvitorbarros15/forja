@@ -12,7 +12,7 @@ const COMMANDS = ['setup', 'start', 'stop', 'status', 'doctor'];
 test('every command has frontmatter and references cli.mjs with CLAUDE_PLUGIN_ROOT', () => {
   for (const name of COMMANDS) {
     const text = read(`commands/${name}.md`);
-    assert.match(text, /^---\ndescription: .+\nallowed-tools: Bash\(node "\$\{CLAUDE_PLUGIN_ROOT\}\/engine\/cli\.mjs":\*\)(, Bash\(ollama (pull|list):\*\))*\n---/, `${name} frontmatter`);
+    assert.match(text, /^---\ndescription: .+\nallowed-tools: .+\n---/, `${name} frontmatter`);
     assert.doesNotMatch(text, /Bash\(node:\*\)/, `${name} grants any node command`);
     assert.match(text, /node "\$\{CLAUDE_PLUGIN_ROOT\}\/engine\/cli\.mjs" /, `${name} cli call`);
   }
@@ -81,7 +81,7 @@ test('the vendors setup asks about are the optional vendor CLIs detect looks for
 
 test('setup offers a local triage model and asks before any ollama pull, with only the two ollama patterns allowed', () => {
   const text = read('commands/setup.md'), tools = text.match(/^allowed-tools: (.+)$/m)[1].split(', ');
-  assert.deepEqual(tools, ['Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)', 'Bash(ollama pull:*)', 'Bash(ollama list:*)']);
+  assert.deepEqual(tools.slice(-2), ['Bash(ollama pull:*)', 'Bash(ollama list:*)']);
   assert.match(text, /ollama\.recommend/);
   assert.match(text, /Never run `ollama pull` without that yes/);
   assert.match(text, /separate, explicit confirmation[^\n]*download size/);
@@ -89,4 +89,32 @@ test('setup offers a local triage model and asks before any ollama pull, with on
   assert.match(text, /Quick setup[^\n]*optional Ollama triage offer/);
   assert.match(text, /"triageModel": "<tag>"/);
   assert.ok(text.indexOf('explicit confirmation') < text.indexOf('run `ollama pull <tag>`'));
+});
+
+const CLI = 'node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs"';
+const GRANTS = { setup: ['detect', 'init', 'doctor'], start: ['start'], stop: ['stop'], status: ['status'], doctor: ['doctor'] };
+const grants = (name) => read(`commands/${name}.md`).match(/^allowed-tools: (.+)$/m)[1].split(/, (?=Bash\()/);
+
+test('every command grants only its own CLI subcommands, never the whole CLI', () => {
+  for (const name of COMMANDS) {
+    const subs = [];
+    for (const g of grants(name)) {
+      if (/^Bash\(ollama (pull|list):\*\)$/.test(g)) { assert.equal(name, 'setup', `${name} grants ollama`); continue; }
+      const m = g.match(/^Bash\(node "\$\{CLAUDE_PLUGIN_ROOT\}\/engine\/cli\.mjs" (\w+):\*\)$/);
+      assert.ok(m, `${name}: "${g}" is not a single CLI subcommand`);
+      subs.push(m[1]);
+    }
+    assert.deepEqual(subs, GRANTS[name], `${name} grants`);
+  }
+  for (const [sub, only] of [['init', 'setup'], ['start', 'start']]) {
+    assert.deepEqual(COMMANDS.filter((n) => grants(n).some((g) => g.includes(`cli.mjs" ${sub}:`))), [only], `who can run ${sub}`);
+  }
+});
+
+test('every CLI call in a command body is covered by that command\'s grants', () => {
+  for (const name of COMMANDS) {
+    const calls = [...read(`commands/${name}.md`).matchAll(/node "\$\{CLAUDE_PLUGIN_ROOT\}\/engine\/cli\.mjs" (\w+)/g)].map((m) => m[1]);
+    assert.ok(calls.length, `${name} calls the CLI`);
+    for (const sub of calls) assert.ok(grants(name).includes(`Bash(${CLI} ${sub}:*)`), `${name} runs ${sub} without a grant`);
+  }
 });

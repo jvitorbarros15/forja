@@ -1,6 +1,6 @@
 ---
 description: Stop the Forja runner and dashboard for this repo
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" stop:*)
 ---
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" stop --project "$PWD"`.

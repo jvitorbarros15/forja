@@ -1,6 +1,6 @@
 ---
 description: Set up Forja in this repo: detect, ask, write the config, check
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*), Bash(ollama pull:*), Bash(ollama list:*)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" detect:*), Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" init:*), Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" doctor:*), Bash(ollama pull:*), Bash(ollama list:*)
 ---
 
 Set up Forja for the repo in the current directory. Work through the steps in order.
