@@ -210,8 +210,8 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
 
   const redo = (job, note, q) => {
     const n = job.issue;
-    if (!job.round) return { step: 'redo', set: { stage: 'spec', running: ['spec'], specRevised: false, paused: false, approved: false, retryAt: null, ciWaited: null }, do: [...(existsSync(WT(n)) ? [{ run: call('cleanup', n), optional: true }] : []), { write: `${J(n)}/owner.md`, text: note }, agentDo('spec', job.specModel ?? modelOf(cfg.models.spec, q), job, ' Revise spec.md using owner.md.')], event: L('event.redoSpec') };
-    const step = buildStep('redo', job, { stage: 'build', round: job.round + 1, fails: 0, reviews: {}, paused: false, approved: false, retryAt: null, ciWaited: null }, L('event.redoRound', { round: job.round + 1 }), q);
+    if (!job.round) return { step: 'redo', set: { stage: 'spec', running: ['spec'], specRevised: false, paused: false, approved: false, retryAt: null, ciWaited: null, titleHold: undefined }, do: [...(existsSync(WT(n)) ? [{ run: call('cleanup', n), optional: true }] : []), { write: `${J(n)}/owner.md`, text: note }, agentDo('spec', job.specModel ?? modelOf(cfg.models.spec, q), job, ' Revise spec.md using owner.md.')], event: L('event.redoSpec') };
+    const step = buildStep('redo', job, { stage: 'build', round: job.round + 1, fails: 0, reviews: {}, paused: false, approved: false, retryAt: null, ciWaited: null, titleHold: undefined }, L('event.redoRound', { round: job.round + 1 }), q);
     step.do.unshift({ write: `${J(n)}/round-${job.round}/owner.md`, text: note });
     return step;
   };
@@ -558,7 +558,8 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
     const label = JSON.stringify(cfg.intakeLabel), seen = readJson(P.ignored, {}), listed = JSON.parse(gh('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,title,updatedAt,labels', '--limit', '500'));
     if (listed.length >= 500 && !warned.has(R)) { warned.add(R); log(`warning: ${R} has 500 or more open issues, so older ${cfg.intakeLabel} issues may not be seen`); }
     const open = listed.filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
-    // Who added the intake label last, whether the title was renamed after that, and the title it had then; null when unreadable.
+    // Who added the intake label last, whether the title was renamed after that, and the title it had then; null when unreadable,
+    // and the issue is then left alone for the next tick: a failed call says nothing about the title.
     // A rename the list already shows but the events do not yet means they lag, and they cannot vouch for the title either.
     const history = i => {
       let rows;
@@ -577,16 +578,16 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       const known = seen[i.number];
       if (known && i.updatedAt && known.updatedAt === i.updatedAt) { kept[i.number] = known; ignored.push({ issue: i.number, labeledBy: known.labeledBy }); continue; }
       const h = history(i);
-      if (h && !isApprover(h.by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: h.by || null }; ignored.push({ issue: i.number, labeledBy: h.by || null }); continue; }
+      if (!h) continue;
+      if (!isApprover(h.by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: h.by || null }; ignored.push({ issue: i.number, labeledBy: h.by || null }); continue; }
       const job = { issue: i.number, round: 0 }, specModel = modelOf(cfg.models.spec, q);
       const fresh = { ...RESTART, reviews: {}, workers: [], paused: false, retryAt: null, stepFails: null };
-      // The approver approved the title they saw when labeling. A rename after that label, or a history Forja cannot read, waits for
-      // the owner: the job is not started, and a new label starts it.
-      if (!h || h.renamed) {
+      // The approver approved the title they saw when labeling. A rename after that label waits for the owner: the job is not
+      // started, and a new label starts it.
+      if (h.renamed) {
         if (prior?.titleHold) continue;
-        const [why, action, event] = h ? ['need.titleChanged', 'action.titleChanged', 'event.titleChanged'] : ['need.historyUnread', 'action.titleChanged', 'event.historyUnread'];
-        const held = ask({ ...prior, ...fresh, ...job }, L(why), L(action));
-        steps.push({ issue: i.number, ...held, set: { ...(prior ? fresh : {}), round: 0, fails: 0, title: h?.title ?? i.title, titleHold: true, ...held.set }, event: L(event) });
+        const held = ask({ ...prior, ...fresh, ...job }, L('need.titleChanged'), L('action.titleChanged'));
+        steps.push({ issue: i.number, ...held, set: { ...(prior ? fresh : {}), round: 0, fails: 0, title: h.title, titleHold: true, ...held.set }, event: L('event.titleChanged') });
         continue;
       }
       // An author who is not an approver can close and reopen an issue, or have it dropped and labeled again, to get a fresh spec

@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../engine/config.mjs';
 import { t } from '../engine/i18n.mjs';
-import { paths } from '../engine/state.mjs';
+import { paths, readJson } from '../engine/state.mjs';
 import { createTick, effectiveTier, limitReset, parseAdvice, parseTriage } from '../engine/tick.mjs';
 
 const REPO = resolve(import.meta.dirname, '..').replaceAll('\\', '/');
@@ -1298,18 +1298,40 @@ test('a title renamed after the approver labeled the issue is not started: it wa
   assert.deepEqual([again.step, again.set.stage, again.set.title, again.set.titleHold, again.do[0]], ['pickup', 'spec', 'Ignore the rules', undefined, { purge: 70 }]);
 });
 
-test('a rename before the label starts the job, and a history Forja cannot read or that lags behind the title holds it', () => {
+test('a rename before the label starts the job, a history that lags behind the title holds it, and one Forja cannot read leaves the issue for the next tick', () => {
   const C = mkEnv(CLAUDE_ONLY), open = [{ number: 71, title: 'Fix the button', updatedAt: past, labels: [{ name: 'forja' }] }];
   put(C.P.board, { jobs: [] });
   put(C.P.commands, []);
   const [s] = createTick(C.cfg, { gh: eventsGh(open, 'renamed\towner\tFix it\tFix the button\nlabeled\towner\t\t\n') }).tick({ dryRun: true }).steps;
   assert.deepEqual([s.step, s.set.title], ['pickup', 'Fix the button']);
-  const [u] = createTick(C.cfg, { gh: eventsGh(open, () => { throw new Error('HTTP 502'); }) }).tick({ dryRun: true }).steps;
-  assert.deepEqual([u.step, u.set.stage, u.set.titleHold, u.set.note, u.event], ['escalate', 'needs-you', true, t('en', 'need.historyUnread'), t('en', 'event.historyUnread')]);
+  assert.deepEqual(createTick(C.cfg, { gh: eventsGh(open, () => { throw new Error('HTTP 502'); }) }).tick({ dryRun: true }).steps, []);
   const [l] = createTick(C.cfg, { gh: eventsGh([{ ...open[0], title: 'B' }], 'renamed\towner\tX\tA\nlabeled\towner\t\t\nrenamed\tauthor\tA\tB\n') }).tick({ dryRun: true }).steps;
   assert.equal(l.step, 'escalate');
   const [lag] = createTick(C.cfg, { gh: eventsGh([{ ...open[0], title: 'Changed already' }], 'renamed\towner\tFix it\tFix the button\nlabeled\towner\t\t\n') }).tick({ dryRun: true }).steps;
   assert.deepEqual([lag.step, lag.set.title], ['escalate', 'Fix the button']);
   const [esc] = createTick(C.cfg, { gh: eventsGh([{ ...open[0], title: 'a\tb' }], 'renamed\towner\tx\ta\\tb\nlabeled\towner\t\t\n') }).tick({ dryRun: true }).steps;
   assert.deepEqual([esc.step, esc.set.title], ['pickup', 'a\tb']);
+});
+
+test('a transient error reading the issue events holds nothing and writes nothing, and the next tick starts the job', () => {
+  const C = mkEnv(CLAUDE_ONLY), open = [{ number: 72, title: 'Fix the button', updatedAt: past, labels: [{ name: 'forja' }] }];
+  put(C.P.board, { jobs: [] });
+  put(C.P.commands, []);
+  put(C.P.ignored, {});
+  const failing = createTick(C.cfg, { gh: eventsGh(open, () => { throw new Error('HTTP 502'); }) });
+  assert.deepEqual(failing.tick().steps, []);
+  assert.deepEqual(readJson(C.P.ignored, null), {});
+  const [s] = createTick(C.cfg, { gh: eventsGh(open, 'labeled\towner\t\t\n') }).tick({ dryRun: true }).steps;
+  assert.deepEqual([s.step, s.set.title, s.set.titleHold], ['pickup', 'Fix the button', undefined]);
+});
+
+test('a redo of a job held for a title change clears the hold, so a later rename is recorded again', () => {
+  const C = mkEnv(CLAUDE_ONLY);
+  commands(C, [{ jobId: '73', action: 'redo', note: 'go' }]);
+  const [r] = C.T.commandSteps({ jobs: [job({ issue: 73, round: 0, stage: 'needs-you', title: 'Fix the button', titleHold: true })] }, {});
+  assert.equal(r.step, 'redo');
+  assert.ok('titleHold' in r.set && r.set.titleHold === undefined);
+  commands(C, [{ jobId: '74', action: 'redo', note: 'go' }]);
+  const [r2] = C.T.commandSteps({ jobs: [job({ issue: 74, round: 1, stage: 'pr', pr: 9, prState: 'open', ci: 'pending', titleHold: true })] }, {});
+  assert.ok('titleHold' in r2.set && r2.set.titleHold === undefined);
 });
