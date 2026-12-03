@@ -541,6 +541,24 @@ test('a tracked folder shaped like a bare repo is not read as a repo, so its for
   } finally { cleanup(proj); }
 });
 
+test('on a git that ignores safe.bareRepository, a tracked folder whose config says bare = false, worktree = . is still not a project', () => {
+  const proj = gitProject(), fixture = `${proj}/test/fixtures/repo`;
+  for (const [f, body] of [['HEAD', 'ref: refs/heads/main\n'], ['config', '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n'], ['objects/info/keep', ''], ['refs/heads/keep', '']]) {
+    fs.mkdirSync(path.dirname(`${fixture}/${f}`), { recursive: true });
+    fs.writeFileSync(`${fixture}/${f}`, body);
+  }
+  git(proj, 'add', '-f', '-A');
+  git(proj, 'commit', '-qm', 'Add fixture');
+  try {
+    // The test's own git has no safe.bareRepository=explicit, which is what git before 2.38 behaves like.
+    assert.equal(canon(git(fixture, 'rev-parse', '--show-toplevel').trim()), canon(fixture));
+    const at = projectTop(fixture, git);
+    assert.equal(at.ok, false);
+    assert.equal(at.top, null);
+    assert.equal(projectTop(proj, git).ok, true);
+  } finally { cleanup(proj); }
+});
+
 test('the state folder follows the worktreeRoot of a local config, and a merged config keeps the derived one', () => {
   const fwdp = (p) => p.split(path.sep).join('/'), proj = gitProject({ ...base, configSource: 'local', worktreeRoot: '../elsewhere' });
   const root = fwdp(`${path.dirname(proj)}/elsewhere`), wt = fwdp(`${path.dirname(proj)}/${path.basename(proj)}-forja-wt`);

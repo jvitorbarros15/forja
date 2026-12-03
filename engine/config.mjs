@@ -86,10 +86,13 @@ export function samePath(a, b) {
 }
 // The project is the top folder of its git repository, as git spells it and canonical: a subfolder, a folder that is not in a repo and
 // every other spelling of the same folder (symlink, short Windows name, case) would otherwise get its own state and forja-main.
-export function projectTop(dir) {
+export function projectTop(dir, run = git) {
   const given = canon(dir);
   let top = null;
-  try { top = canon(git(given, 'rev-parse', '--show-toplevel').trim()); } catch {}
+  try { top = canon(run(given, 'rev-parse', '--show-toplevel').trim()); } catch {}
+  // Before git 2.38 safe.bareRepository is ignored, and a tracked folder whose own config says bare = false, worktree = . would pass
+  // for a work tree: a real one has a .git (a folder, or a file in a linked worktree).
+  if (top !== null && !fs.existsSync(`${top}/.git`)) top = null;
   return { given, top, ok: top !== null && samePath(top, given) };
 }
 const ENTRY = /^(claude|codex|gemini|agy|ollama|local):[\w.:-]+$/;
