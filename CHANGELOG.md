@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.11 - 2026-12-03
+
+### Security
+
+- The local config no longer lives in the working tree. It is now `.git/forja/config.json` (the repo's git common folder, so the main repo's from a linked worktree), with agent and prompt overrides in `.git/forja/agents/` and `.git/forja/prompts/`. A checkout, merge or pull never writes there, so a branch that tracks `.forja/config.json` can no longer replace the local config, and a `.forja/config.json` in the checkout is never read as the config.
+- `/forja:start` loads and validates the whole config before it creates or updates `forja-main`, installs anything or runs any command. There is no fallback to the checkout's file. The first start of a repo config creates `forja-main` from the remote's default branch without installing, and reads the config from there.
+- Forja's state (board, jobs, logs, pids, dashboard token) moved out of the project folder to `<parent>/<project>-forja-wt/forja-state`, so a branch that tracks files under `.forja/state` can no longer replace it.
+- A repo config fails closed: when no merged config is in `forja-main` at the folder derived from the project path, Forja refuses to run and `/forja:doctor` fails. It never falls back to the checkout's `.forja/config.json`. A `forja-main` left in an old custom `worktreeRoot` is reported by path, with the `git worktree move` that fixes it.
+- Forja's own commit in a job worktree runs with git hooks off (an empty hooks folder made for that commit), so a hook a check command installed, in the shared hooks folder or through `core.hooksPath`, can no longer add files to it. The protected and tier flags are then worked out again from the commit; a commit that differs from what was checked is undone and the build fails.
+- An issue whose title was renamed after the approver's last intake label is no longer started: it waits in Needs you ("title changed after labeling; re-label to confirm") with the title as it was when labeled, and a new label starts it. The same happens when the issue's events cannot be read, or lag behind the title GitHub lists.
+- The config tamper guard now covers both sources. Its fingerprint includes the source (local or repo), the file in use and the config and override contents, for a repo config too, so a switch between a local and a merged config, or any change to either, halts the runner until `/forja:start`.
+- The slash commands may run only Forja's own CLI without a prompt (`Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)` instead of `Bash(node:*)`); setup keeps its two `ollama` patterns.
+- On Windows, `/forja:doctor` looks binaries up in the same PATH entries as at run time, so a copy inside the project folder no longer counts as installed.
+
+### Changed
+
+- `/forja:setup` no longer edits `.git/info/exclude` or `.gitignore`: nothing of Forja's is in the working tree any more except a repo config, and `--commit` commits `.forja/config.json` alone. Choosing GitHub removes a local config it replaces.
+- `/forja:doctor` prints the config file it reads, fails (instead of warning) when a repo config is not merged, and before the first `/forja:start` of a repo config checks the checkout's file with a warning that `forja-main` does not exist yet.
+- With a local config, a custom reviewer's `agent` path is relative to `.git/forja/` (for example `agents/review-data.md`).
+- A merged change to a repo config or its overrides now halts the runner until `/forja:start`, like a local change; before, it applied at the next cycle.
+- The restart cap text says what it counts: 3 starts in 24 hours, the first start and 2 restarts.
+- An auto tier's build fails whenever `test`, `typecheck` or `build` change a tracked file outside the tier's paths (snapshots, generated files that are not ignored), since the flags come from the final diff (0.1.10).
+
+### Upgrade notes
+
+- Run any Forja command once (`/forja:status` is enough). An untracked `.forja/config.json` that says `"configSource": "local"` moves to `.git/forja/config.json` with `.forja/agents` and `.forja/prompts`, reviewer agent paths under `.forja/` are rewritten, and `.forja/state` moves to `<parent>/<project>-forja-wt/forja-state`; each move is printed. Processes an older version left running are stopped first; run `/forja:start` again. A tracked `.forja/config.json` is never moved or read as a local config. The `/.forja/` line older versions added to `.git/info/exclude` and the `.forja/state/` line in `.gitignore` are no longer needed and can be removed.
+- A repo install that set a custom `worktreeRoot` (0.1.9 or earlier put `forja-main` there) no longer starts: `/forja:start` refuses and `/forja:doctor` fails, naming where `forja-main` is. Stop Forja, create `<parent>/<project>-forja-wt`, run the printed `git worktree move` (the same for any `forja-<issue>` worktree, or drop those jobs), and remove `worktreeRoot` from `.forja/config.json`. Or switch to a local config with `/forja:setup`. Installs with the default folder need nothing.
+- An issue labeled before the upgrade whose title was renamed after the label waits in Needs you on pickup; label it again to start it.
+
 ## 0.1.10 - 2026-12-02
 
 ### Security
