@@ -429,7 +429,7 @@ export async function run(argv, o = {}) {
   if (!mainTree) try { notes = migrate(project); } catch (e) { why = first(e); }
   const lang = (() => { try { return loadProjectConfig(project).language; } catch { return 'en'; } })();
   const L = (k, v) => t(lang, k, v);
-  if (mainTree && !['stop', 'status'].includes(cmd)) { out.err(L('cli.linkedWorktree', { dir: project, main: mainTree })); return 1; }
+  if (mainTree && ['init', 'start', 'doctor'].includes(cmd)) { out.err(L('cli.linkedWorktree', { dir: project, main: mainTree })); return 1; }
   if (why) {
     // Old job processes can still hold files in the old state folder (Windows refuses the move): stop and status work from where the
     // state still is, every other command waits, and the move is tried again on the next command.
