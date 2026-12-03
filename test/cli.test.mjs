@@ -246,6 +246,22 @@ test('detect reads package scripts', async () => {
   assert.equal(d.config, null);
 });
 
+test('a local config with a worktreeRoot keeps its state there: status reads it, doctor checks it, an old state moves into it', async () => {
+  const { root, project } = mkProject(null), moved = `${root}/elsewhere`;
+  put(`${project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local', worktreeRoot: '../elsewhere' });
+  put(`${project}/.forja/state/board.json`, { jobs: [{ issue: '4', stage: 'needs-you', title: 'Held' }] });
+  const H = harness();
+  assert.equal(await run(['status', '--project', project], H.o), 0);
+  assert.match(H.text(), /Needs you: #4/);
+  assert.equal(existsSync(`${moved}/forja-state/board.json`), true);
+  assert.equal(existsSync(`${project}/.forja/state`), false);
+  assert.equal(existsSync(`${project}-forja-wt`), false);
+  const D = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+  D.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+  await run(['doctor', '--project', project], D.o);
+  assert.ok(D.text().includes(`[ok] state folder ${canon(moved)}/forja-state is writable`), D.text());
+});
+
 test('detect works on a bare folder', async () => {
   const { project } = mkProject(null), H = harness({ ghOut: () => { throw new Error('no gh'); } });
   H.o.env = { PATH: '' };

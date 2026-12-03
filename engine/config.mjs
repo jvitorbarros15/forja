@@ -216,7 +216,7 @@ export function loadConfig(projectDir, { mainDir, localDir, pluginRoot, worktree
     configRoot: localDir ?? main,
     overrides: localDir ?? `${main}/.forja`,
     worktreeRoot,
-    state: stateDirOf(project),
+    state: `${localDir ? worktreeRoot : worktreeRootOf(project)}/forja-state`,
     plugin: fwd(path.resolve(pluginRoot ?? fileURLToPath(new URL('..', import.meta.url)))),
   };
   return cfg;
@@ -228,7 +228,13 @@ export function loadConfig(projectDir, { mainDir, localDir, pluginRoot, worktree
 // config: a repo config is read only once merged, from forja-main.
 // Where forja-main lives is derived from the project path alone, never from a config file.
 export const mainDirOf = (projectDir) => `${worktreeRootOf(fwd(path.resolve(projectDir)))}/forja-main`;
-export const stateDirOf = (projectDir) => `${worktreeRootOf(fwd(path.resolve(projectDir)))}/forja-state`;
+// State lives under the worktree root of the config in use: the derived one, or the one a local config sets (a repo whose parent
+// folder is not writable needs it elsewhere). A merged config wins over a local one here as it does when loading.
+export function stateDirOf(projectDir) {
+  const project = fwd(path.resolve(projectDir));
+  let root; try { root = mergedText(project) === null ? JSON.parse(fs.readFileSync(localFile(project), 'utf8')).worktreeRoot : undefined; } catch {}
+  return `${worktreeRootOf(project, typeof root === 'string' && root ? root : undefined)}/forja-state`;
+}
 export function localDirOf(projectDir) {
   try { return `${fwd(git(projectDir, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim())}/forja`; } catch { return null; }
 }

@@ -372,6 +372,9 @@ async function doctor(project, o, L, out) {
     let writable = true;
     try { accessSync(root, constants.W_OK); } catch { writable = false; }
     ok(writable, L('cli.doctor.worktree', { dir: cfg.paths.worktreeRoot }), L('cli.doctor.worktreeBad', { dir: cfg.paths.worktreeRoot }));
+    let stateWritable = true;
+    try { accessSync(nearestDir(cfg.paths.state), constants.W_OK); } catch { stateWritable = false; }
+    ok(stateWritable, L('cli.doctor.state', { dir: cfg.paths.state }), L('cli.doctor.stateBad', { dir: cfg.paths.state }));
 
     const bins = [`${project}/node_modules/.bin`, `${cfg.paths.main}/node_modules/.bin`];
     for (const [name, cmd] of Object.entries(cfg.checks)) {

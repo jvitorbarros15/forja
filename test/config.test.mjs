@@ -540,3 +540,19 @@ test('a tracked folder shaped like a bare repo is not read as a repo, so its for
     assert.equal(isSetUp(fixture), false);
   } finally { cleanup(proj); }
 });
+
+test('the state folder follows the worktreeRoot of a local config, and a merged config keeps the derived one', () => {
+  const fwdp = (p) => p.split(path.sep).join('/'), proj = gitProject({ ...base, configSource: 'local', worktreeRoot: '../elsewhere' });
+  const root = fwdp(`${path.dirname(proj)}/elsewhere`), wt = fwdp(`${path.dirname(proj)}/${path.basename(proj)}-forja-wt`);
+  try {
+    assert.equal(stateDirOf(proj), `${root}/forja-state`);
+    assert.equal(loadProjectConfig(proj).paths.state, `${root}/forja-state`);
+    fs.mkdirSync(`${proj}/.forja/state`, { recursive: true });
+    fs.writeFileSync(`${proj}/.forja/state/board.json`, '{"jobs":[]}');
+    assert.deepEqual(migrateState(proj), [fwdp(`${proj}/.forja/state`), `${root}/forja-state`]);
+    assert.equal(fs.readFileSync(`${root}/forja-state/board.json`, 'utf8'), '{"jobs":[]}');
+    merged({ repo: 'a/merged', approvers: ['me'] }, `${wt}/forja-main`);
+    assert.equal(stateDirOf(proj), `${wt}/forja-state`);
+    assert.equal(loadProjectConfig(proj).paths.state, `${wt}/forja-state`);
+  } finally { cleanup(proj, root, wt); }
+});

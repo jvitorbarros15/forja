@@ -268,6 +268,8 @@
   "cli.doctor.claudeMissing": "claude CLI not found ({bin}); install Claude Code or set vendors.claude.bin",
   "cli.doctor.worktree": "worktree root {dir} is writable",
   "cli.doctor.worktreeBad": "worktree root {dir} is not writable",
+  "cli.doctor.state": "state folder {dir} is writable",
+  "cli.doctor.stateBad": "state folder {dir} is not writable: set worktreeRoot in the local config to a folder that is",
   "cli.doctor.check": "checks.{name}: {word} found",
   "cli.doctor.checkMissing": "checks.{name}: {word} was not found on PATH or in node_modules/.bin",
   "cli.doctor.vendor": "vendor {name}: {bin} found",
