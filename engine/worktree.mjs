@@ -68,16 +68,37 @@ export function cleanMain(main, state = null) {
   git(main, 'clean', '-qfd', '-e', 'node_modules', '-e', '.pnp.*');
 }
 
+const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
+const mainAhead = (main, branch) => new Error(t('en', 'config.mainAhead', { dir: main, branch }));
+
+// The remote's own default branch, never a name taken from a config file: read from origin, or from the local origin/HEAD when origin
+// cannot be reached.
+export function remoteDefault(project) {
+  let ref;
+  try { ref = git(project, 'ls-remote', '--symref', 'origin', 'HEAD').match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1]; } catch {}
+  if (!ref) try { ref = git(project, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').trim().replace(/^origin\//, ''); } catch {}
+  if (!ref || !BRANCH.test(ref) || ref.includes('..')) throw new Error('could not read the default branch of origin');
+  return ref;
+}
+
 // forja-main only fast-forwards to origin, so a commit of its own (a check command could make one) would otherwise be read as the
-// merged config. exact: it must be at origin/<branch> itself, as right after a fast-forward; else it may also be behind it.
-export function checkMain(main, branch, { exact = false } = {}) {
+// merged config: its HEAD must be origin/<branch> or behind it. The branch is the remote's default, not the config's.
+export function checkMain(main, branch) {
   let ok = false;
   try {
     const head = git(main, 'rev-parse', 'HEAD').trim(), origin = git(main, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`).trim();
     ok = head === origin;
-    if (!ok && !exact) try { git(main, 'merge-base', '--is-ancestor', head, origin); ok = true; } catch {}
+    if (!ok) try { git(main, 'merge-base', '--is-ancestor', head, origin); ok = true; } catch {}
   } catch {}
-  if (!ok) throw new Error(t('en', 'config.mainAhead', { dir: main, branch }));
+  if (!ok) throw mainAhead(main, branch);
+}
+
+// The origin sha is resolved once and both the merge and the check use it, so a fetch by another process in between changes nothing.
+function fastForward(main, branch) {
+  let sha;
+  try { sha = git(main, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`).trim(); } catch { throw mainAhead(main, branch); }
+  git(main, 'merge', '-q', '--ff-only', sha);
+  if (git(main, 'rev-parse', 'HEAD').trim() !== sha) throw mainAhead(main, branch);
 }
 
 // forja-main only ever fast-forwards to the default branch. Nothing is run in the project checkout but fetch and worktree add.
@@ -88,8 +109,7 @@ export function ensureMain(cfg, { install = true, force = false } = {}) {
   if (existsSync(main)) {
     if (!force && deploying(state)) return;
     cleanMain(main);
-    git(main, 'merge', '-q', '--ff-only', `origin/${cfg.defaultBranch}`);
-    checkMain(main, cfg.defaultBranch, { exact: true });
+    fastForward(main, cfg.defaultBranch);
   } else git(project, 'worktree', 'add', '-q', '--detach', main, `origin/${cfg.defaultBranch}`);
   if (install) syncDeps(cfg);
 }
@@ -97,7 +117,7 @@ export function ensureMain(cfg, { install = true, force = false } = {}) {
 // The remote's default branch, read from origin alone.
 function originHead(project) {
   const ref = git(project, 'ls-remote', '--symref', 'origin', 'HEAD').match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1];
-  if (!ref || !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(ref) || ref.includes('..')) throw new Error('could not read the default branch of origin');
+  if (!ref || !BRANCH.test(ref) || ref.includes('..')) throw new Error('could not read the default branch of origin');
   git(project, 'fetch', '-q', 'origin', ref);
   return ref;
 }
@@ -113,8 +133,7 @@ export function createMain(project) {
 export function refreshMain(project) {
   const main = mainDirOf(project), ref = originHead(project);
   cleanMain(main);
-  git(main, 'merge', '-q', '--ff-only', `origin/${ref}`);
-  checkMain(main, ref, { exact: true });
+  fastForward(main, ref);
 }
 
 const link = (cfg, wt) => {
