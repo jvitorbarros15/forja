@@ -497,7 +497,8 @@ test('the forja-main of another worktree of the repo is not a stray one, a forja
 });
 
 test('samePath compares real paths: a symlinked parent, a path not made yet and, on Windows, letter case', () => {
-  const proj = gitProject(null), dir = path.dirname(proj), alias = `${dir}-alias`;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-same-')), dir = `${base}/real`, alias = `${base}/alias`, proj = `${dir}/p`;
+  fs.mkdirSync(proj, { recursive: true });
   try {
     fs.symlinkSync(dir, alias, 'junction');
     const via = `${alias}/${path.basename(proj)}`;
@@ -506,5 +507,5 @@ test('samePath compares real paths: a symlinked parent, a path not made yet and,
     assert.equal(samePath(`${via}-forja-wt/forja-main`, `${proj}-forja-wt/forja-main`), true);
     assert.equal(samePath(via, `${proj}-b`), false);
     if (process.platform === 'win32') assert.equal(samePath(proj, proj.toUpperCase()), true);
-  } finally { try { fs.unlinkSync(alias); } catch {} cleanup(proj); }
+  } finally { try { fs.unlinkSync(alias); } catch {} fs.rmSync(base, { recursive: true, force: true }); }
 });
