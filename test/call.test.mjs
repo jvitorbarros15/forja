@@ -22,7 +22,7 @@ const real = p => realpathSync(p).replaceAll('\\', '/');
 const FAKE = `${REPO}/test/fixtures/fake-cli.mjs`, CALL = `${REPO}/engine/call.mjs`;
 Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
 const put = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === 'string' ? v : JSON.stringify(v)); };
-const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const rd = p => readFileSync(p, 'utf8');
 deps.playwright = async () => null;
 
@@ -35,7 +35,7 @@ const FAKES = { vendors: { codex: { enabled: true, bin: FAKE } }, models: { revi
 
 function mkEnv(config = {}) {
   const root = mkdtempSync(`${tmpdir()}/forja-call-`).replaceAll('\\', '/'), origin = `${root}/origin.git`, project = `${root}/proj`, br = config.defaultBranch ?? 'main';
-  execFileSync('git', ['init', '-q', '--bare', '-b', br, origin]);
+  execFileSync('git', ['init', '-q', '--bare', '-b', br, origin], { windowsHide: true });
   for (const [f, c] of Object.entries(BASE)) put(`${project}/${f}`, c);
   put(`${project}/.forja/config.json`, { repo: 'o/r', approvers: ['owner'], ...config });
   g(project, 'init', '-q', '-b', br);
@@ -47,7 +47,7 @@ function mkEnv(config = {}) {
   const cfg = loadConfig(project, { pluginRoot: REPO }), P = paths(cfg);
   const pushOrigin = (file, content) => {
     const dir = `${root}/pusher`;
-    if (!existsSync(dir)) execFileSync('git', ['clone', '-q', origin, dir]);
+    if (!existsSync(dir)) execFileSync('git', ['clone', '-q', origin, dir], { windowsHide: true });
     g(dir, 'pull', '-q', 'origin', br);
     put(`${dir}/${file}`, content);
     g(dir, 'add', '-A');
@@ -564,7 +564,7 @@ test('ensureMain, cleanMain, setupJob and goldfish leave forja-main untouched wh
 });
 
 test('removeJob removes a worktree with untracked files, and call.mjs cleanup exits non-zero when the worktree remains', () => {
-  const E = mkEnv(), wt = job(E, 55), cli = (...a) => spawnSync(process.execPath, [CALL, '--project', E.project, ...a], { encoding: 'utf8' });
+  const E = mkEnv(), wt = job(E, 55), cli = (...a) => spawnSync(process.execPath, [CALL, '--project', E.project, ...a], { encoding: 'utf8', windowsHide: true });
   put(`${wt}/untracked.tmp`, 'left behind\n');
   removeJob(E.cfg, 55);
   assert.equal(existsSync(wt), false);
@@ -643,7 +643,7 @@ test('a triage failure writes tier "?" and the spec tier stands; a good answer c
 });
 
 test('the CLI logs calls, rejects unknown commands, wraps check and build in run files and workers, and refuses a deploy without a command', async () => {
-  const E = mkEnv(FAKES), cli = (...a) => spawnSync(process.execPath, [CALL, '--project', E.project, ...a], { encoding: 'utf8', env: { ...process.env, FAKE_WRITE: 'src/c.js::export const c = 1;\n' } });
+  const E = mkEnv(FAKES), cli = (...a) => spawnSync(process.execPath, [CALL, '--project', E.project, ...a], { encoding: 'utf8', windowsHide: true, env: { ...process.env, FAKE_WRITE: 'src/c.js::export const c = 1;\n' } });
   ensureMain(E.cfg);
   assert.equal(cli('log', 'codex', '7', 'build').status, 0);
   assert.deepEqual(JSON.parse(rd(E.P.quota)).calls.map(c => [c.p, c.issue, c.kind]), [['codex', 7, 'build']]);
@@ -808,7 +808,7 @@ test('syncDeps holds a lock while installing, takes over one whose process is go
   ensureMain(E.cfg);
   assert.equal(runs(), 1);
   assert.equal(existsSync(`${E.cfg.paths.main}.installed.lock`), false);
-  put(`${E.cfg.paths.main}.installed.lock`, String(spawnSync(process.execPath, ['-e', '0']).pid));
+  put(`${E.cfg.paths.main}.installed.lock`, String(spawnSync(process.execPath, ['-e', '0'], { windowsHide: true }).pid));
   E.pushOrigin('sub/ação/yarn.lock', 'x\n');
   const t0 = Date.now();
   ensureMain(E.cfg);
@@ -851,7 +851,7 @@ test('the exact executor cannot reach a protected folder through its Windows 8.3
   const wt = job(E, 67);
   put(`${wt}/.forja/config.json`, 'a');
   put(`${wt}/sub/.git/x`, 'a');
-  const short = spawnSync('powershell', ['-NoProfile', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${wt.replaceAll('/', '\\')}\\.forja').ShortName`], { encoding: 'utf8' }).stdout.trim();
+  const short = spawnSync('powershell', ['-NoProfile', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${wt.replaceAll('/', '\\')}\\.forja').ShortName`], { encoding: 'utf8', windowsHide: true }).stdout.trim();
   if (!short || short.toLowerCase() === '.forja') return t.skip('8.3 names are disabled on this volume');
   for (const file of [`${short}/config.json`, `${short.toLowerCase()}/config.json`, '.git/config', 'sub/.git/x']) {
     put(`${E.J(67)}/spec.md`, SPEC(67, edit(file, 'a', 'b')));

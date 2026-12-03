@@ -157,7 +157,7 @@ test('concurrent setJob calls keep both changes', { timeout: 60e3 }, async () =>
       for (let i = 0; i < 20; i++) board.setJob(1, job => ({ [key]: (job[key] ?? 0) + 1 }));
     `;
     const run = key => new Promise((res, rej) => {
-      const c = spawn(process.execPath, ['--input-type=module', '-e', script, key], { stdio: 'inherit' });
+      const c = spawn(process.execPath, ['--input-type=module', '-e', script, key], { stdio: 'inherit', windowsHide: true });
       c.on('exit', code => (code === 0 ? res() : rej(new Error(`child ${key} exited ${code}`))));
     });
     await Promise.all([run('a'), run('b')]);
@@ -224,7 +224,7 @@ test('bestEffort retries a busy lock, gives up quietly, and reports whether it w
 });
 
 test('a long lock is never taken from a live holder or a holder that cannot be identified, and is taken from a dead one', { timeout: 60e3 }, async () => {
-  const { dir, cleanup } = setup(), holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+  const { dir, cleanup } = setup(), holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true });
   try {
     const file = path.join(dir, 'x.json'), lock = `${file}.lock`;
     fs.writeFileSync(lock, String(holder.pid));
@@ -258,7 +258,7 @@ test('pruneCommands drops finished commands older than 7 days, caps finished at 
 });
 
 test('gone is true only for a process known not to exist', { timeout: 60e3 }, async () => {
-  const { gone } = await import('../engine/platform.mjs'), at = Date.now(), dead = spawn(process.execPath, ['-e', '0']);
+  const { gone } = await import('../engine/platform.mjs'), at = Date.now(), dead = spawn(process.execPath, ['-e', '0'], { windowsHide: true });
   await new Promise(r => dead.on('exit', r));
   assert.equal(gone(process.pid, at, 'node'), false);
   assert.equal(gone(process.pid, at, 'definitely-not-node'), true);

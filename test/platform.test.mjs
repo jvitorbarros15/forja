@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { IS_WIN, alive, aliveAsync, exe, findExe, runAsync, killOne, killTree, spawnDetached, linkDir, notify } from '../engine/platform.mjs';
@@ -18,7 +18,7 @@ test('alive is false for pid started before boot', () => {
 
 test('alive is false for dead pid', async () => {
   const startedAt = new Date().toISOString();
-  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true });
   await new Promise(r => child.on('close', r));
   assert.equal(alive(child.pid, startedAt), false);
 });
@@ -109,7 +109,7 @@ test('aliveAsync checks current, pre-boot, dead, and image-named processes', asy
   assert.equal(await aliveAsync(process.pid, '2000-01-01T00:00:00Z'), false);
   assert.equal(await aliveAsync(process.pid, now, 'node'), true);
   assert.equal(await aliveAsync(process.pid, now, 'definitely-not-this'), false);
-  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true });
   await new Promise(r => child.on('close', r));
   assert.equal(await aliveAsync(child.pid, now), false);
 });
@@ -153,7 +153,7 @@ test('on Windows exe never resolves a binary sitting in the working directory', 
   try {
     for (const n of ['git.exe', 'gh.exe']) writeFileSync(join(dir, n), '');
     const url = new URL('../engine/platform.mjs', import.meta.url).href;
-    const out = execFileSync(process.execPath, ['--input-type=module', '-e', `import { exe } from ${JSON.stringify(url)}; for (const n of ['git', 'gh']) { try { console.log(exe(n)); } catch { console.log('none'); } }`], { cwd: dir, encoding: 'utf8' });
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', `import { exe } from ${JSON.stringify(url)}; for (const n of ['git', 'gh']) { try { console.log(exe(n)); } catch { console.log('none'); } }`], { cwd: dir, encoding: 'utf8', windowsHide: true });
     for (const line of out.trim().split(/\r?\n/)) assert.ok(line === 'none' || !line.toLowerCase().startsWith(dir.toLowerCase()), line);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -162,3 +162,15 @@ test('exe leaves a bare name alone off Windows', { skip: IS_WIN }, () => {
   assert.equal(exe('git'), 'git');
 });
 
+
+test('every process the engine starts is hidden on Windows, or a console window opens for it', () => {
+  const dir = new URL('../engine/', import.meta.url), files = [];
+  const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) { if (e.isDirectory()) { if (e.name !== 'dashboard' && e.name !== 'vendors-bin') walk(new URL(`${e.name}/`, d)); } else if (e.name.endsWith('.mjs')) files.push(new URL(e.name, d)); } };
+  walk(dir);
+  const calls = [];
+  for (const f of files) readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (/\b(spawn|spawnSync|execFile|execFileSync)\(/.test(l) && !/^\s*(\/\/|import )/.test(l)) calls.push([`${f.pathname.split('/').pop()}:${i + 1}`, l]); });
+  assert.ok(calls.length >= 10, 'the scan finds the spawn calls');
+  const bare = calls.filter(([, l]) => !l.includes('windowsHide: true') && !/'osascript'|'notify-send'/.test(l));
+  assert.deepEqual(bare.map(([at]) => at), []);
+  assert.ok(calls.some(([, l]) => l.includes('detached') && l.includes('windowsHide: true')), 'a detached spawn is hidden');
+});
