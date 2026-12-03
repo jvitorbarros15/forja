@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { machineInfo, parseOllamaList, recommend, runCmd } from './machine.mjs';
-import { IS_WIN, alive, killOne, killTree } from './platform.mjs';
+import { IS_WIN, alive, killOne, killTree, safePathDirs } from './platform.mjs';
 import { renderAgent, roles } from './registry.mjs';
 import { launch as realLaunch } from './runner.mjs';
 import { bin as claudeBinOf } from './vendors/claude.mjs';
@@ -24,8 +24,10 @@ const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const CLIS = ['git', 'gh', 'claude', 'codex', 'gemini', 'agy', 'ollama'];
 const LABELS = ['forja:spec', 'forja:build', 'forja:review', 'forja:needs-you', 'forja:done'];
 
-function which(name, env = process.env, extraDirs = []) {
-  const dirs = [...extraDirs, ...(env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean)];
+// On Windows the same PATH entries as at run time (absolute, outside the project folder), so doctor does not count a copy that
+// only a checked-out branch provides.
+function which(name, env = process.env, extraDirs = [], cwd = process.cwd()) {
+  const dirs = [...extraDirs, ...(IS_WIN ? safePathDirs({ env, cwd }) : (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean))];
   const exts = IS_WIN ? (/\.\w+$/.test(name) ? [''] : (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map(e => e.toLowerCase())) : [''];
   for (const d of dirs) for (const e of exts) {
     const f = path.join(d, name + e);
@@ -36,7 +38,7 @@ function which(name, env = process.env, extraDirs = []) {
 
 function resolveBin(bin, project, env) {
   if (/[\\/]/.test(bin)) return [bin, `${bin}.exe`, `${bin}.cmd`].map(b => path.resolve(project, b)).find(existsSync) ?? null;
-  return which(bin, env);
+  return which(bin, env, [], project);
 }
 
 async function playwrightOk(project) {
@@ -67,12 +69,12 @@ async function detect(project, o) {
   try { scripts = JSON.parse(readFileSync(pkg, 'utf8')).scripts ?? {}; } catch {}
   const local = localDirOf(project);
   try { config = JSON.parse(readFileSync(local && existsSync(`${local}/config.json`) ? `${local}/config.json` : `${project}/.forja/config.json`, 'utf8')); } catch {}
-  const repo = repoOf(project), exec = execOf(o, env), hasOllama = !!which('ollama', env);
+  const repo = repoOf(project), exec = execOf(o, env), hasOllama = !!which('ollama', env, [], project);
   const machine = machineInfo(exec, o.sys), models = hasOllama ? parseOllamaList(exec('ollama', ['list'])) : [];
   return {
     repo, defaultBranch: defaultBranchOf(project, repo, tryGh), ghUser: tryGh('api', 'user', '--jq', '.login').trim() || null, ghScopes: scopesOf(tryGh('auth', 'status')),
     node: process.versions.node,
-    clis: { ...Object.fromEntries(CLIS.map(c => [c, !!which(c, env)])), playwright: await playwrightOk(project) },
+    clis: { ...Object.fromEntries(CLIS.map(c => [c, !!which(c, env, [], project)])), playwright: await playwrightOk(project) },
     machine, ollama: { models, recommend: recommend(machine, models, hasOllama) },
     scripts, config,
   };
@@ -312,8 +314,8 @@ async function doctor(project, o, L, out) {
   const ok = (cond, good, bad) => add(cond ? 'ok' : 'FAIL', cond ? good : bad);
 
   ok(Number(process.versions.node.split('.')[0]) >= 22, L('cli.doctor.node', { v: process.versions.node }), L('cli.doctor.nodeOld', { v: process.versions.node }));
-  ok(!!which('git', env), L('cli.doctor.git'), L('cli.doctor.gitMissing'));
-  if (!which('gh', env)) add('FAIL', L('cli.doctor.ghMissing'));
+  ok(!!which('git', env, [], project), L('cli.doctor.git'), L('cli.doctor.gitMissing'));
+  if (!which('gh', env, [], project)) add('FAIL', L('cli.doctor.ghMissing'));
   else {
     let authed = true, text = '';
     try { text = gh('auth', 'status'); } catch { authed = false; }
@@ -354,7 +356,7 @@ async function doctor(project, o, L, out) {
     for (const [name, cmd] of Object.entries(cfg.checks)) {
       if (!cmd) continue;
       const w = firstWord(cmd);
-      ok(!!w && (/[\\/]/.test(w) ? existsSync(path.resolve(project, w)) : which(w, env, bins)), L('cli.doctor.check', { name, word: w }), L('cli.doctor.checkMissing', { name, word: w }));
+      ok(!!w && (/[\\/]/.test(w) ? existsSync(path.resolve(project, w)) : which(w, env, bins, project)), L('cli.doctor.check', { name, word: w }), L('cli.doctor.checkMissing', { name, word: w }));
     }
     for (const [name, v] of Object.entries(cfg.vendors)) {
       if (name === 'ollama' && v.enabled && v.triageModel) {

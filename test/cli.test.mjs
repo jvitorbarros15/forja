@@ -706,3 +706,12 @@ test('a repo install whose forja-main sits in an old custom worktreeRoot refuses
     assert.equal(existsSync(marker), false);
   } finally { await run(['stop', '--project', project], harness().o); rm(root); }
 });
+
+test('on Windows doctor counts only the PATH entries used at run time, never a copy inside the project folder', { skip: process.platform !== 'win32' }, async () => {
+  const { project } = mkProject(), H = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+  fakeBin(`${project}/bin`, 'gh');
+  H.o.env = { PATH: [`${project}/bin`, 'bin', fakeBin(tmp(), 'git', 'claude')].join(';') };
+  assert.equal(await run(['doctor', '--project', project], H.o), 1);
+  assert.match(H.text(), /\[FAIL\] gh /);
+  assert.match(H.text(), /\[ok\] git is on PATH/);
+});
