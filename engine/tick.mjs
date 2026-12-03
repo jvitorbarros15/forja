@@ -576,7 +576,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       // A job held because its title changed after labeling starts when the label is added again, as for a dropped one.
       if ((prior && !((['dropped', 'closed'].includes(prior.stage) || prior.titleHold) && i.updatedAt && Date.parse(i.updatedAt) > Date.parse(prior.updatedAt))) || (only && i.number !== only)) continue;
       const known = seen[i.number];
-      if (known && i.updatedAt && known.updatedAt === i.updatedAt) { kept[i.number] = known; ignored.push({ issue: i.number, labeledBy: known.labeledBy }); continue; }
+      if (known && i.updatedAt && known.updatedAt === i.updatedAt) { kept[i.number] = known; if (!known.hold) ignored.push({ issue: i.number, labeledBy: known.labeledBy }); continue; }
       const h = history(i);
       if (!h) continue;
       if (!isApprover(h.by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: h.by || null }; ignored.push({ issue: i.number, labeledBy: h.by || null }); continue; }
@@ -585,9 +585,11 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       // The approver approved the title they saw when labeling. A rename after that label waits for the owner: the job is not
       // started, and a new label starts it.
       if (h.renamed) {
-        if (prior?.titleHold) continue;
+        // A hold already in place is looked at again only when the issue changes, not on every tick.
+        if (prior?.titleHold) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, hold: true }; continue; }
+        // The files of an earlier job go now, as with a pickup: a redo after the hold must not reuse its issue.md, spec.md or build.md.
         const held = ask({ ...prior, ...fresh, ...job }, L('need.titleChanged'), L('action.titleChanged'));
-        steps.push({ issue: i.number, ...held, set: { ...(prior ? fresh : {}), round: 0, fails: 0, title: h.title, titleHold: true, ...held.set }, event: L('event.titleChanged') });
+        steps.push({ issue: i.number, ...held, do: [...(prior ? [{ purge: i.number }] : []), ...held.do], set: { ...(prior ? fresh : {}), round: 0, fails: 0, title: h.title, titleHold: true, ...held.set }, event: L('event.titleChanged') });
         continue;
       }
       // An author who is not an approver can close and reopen an issue, or have it dropped and labeled again, to get a fresh spec
