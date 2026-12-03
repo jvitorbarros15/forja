@@ -229,11 +229,12 @@ export function localIgnored(projectDir) {
 }
 
 // A forja-main worktree of this repo somewhere other than the derived folder: one made by 0.1.9 or earlier for a custom worktreeRoot.
+// The derived folder of another worktree of the repo (<x>-forja-wt/forja-main) is that worktree's own, not a stray.
 function strayMain(projectDir) {
   const dir = mainDirOf(projectDir).toLowerCase();
   try {
     return git(projectDir, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '))
-      .map((l) => fwd(l.slice(9).trim())).find((p) => path.posix.basename(p) === 'forja-main' && p.toLowerCase() !== dir) ?? null;
+      .map((l) => fwd(l.slice(9).trim())).find((p) => path.posix.basename(p) === 'forja-main' && p.toLowerCase() !== dir && !path.posix.basename(path.posix.dirname(p)).endsWith('-forja-wt')) ?? null;
   } catch { return null; }
 }
 

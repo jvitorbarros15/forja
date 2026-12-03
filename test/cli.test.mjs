@@ -494,14 +494,23 @@ test('an untracked local config from an older version moves into the git folder 
   } finally { rm(root); }
 });
 
-test('init writes the local config to the shared git folder from a linked worktree', async () => {
+test('init, start and doctor refuse a linked worktree and name the main one, while status and stop work', async () => {
   const { root, project } = mkRepo(), wt = `${root}/wt`;
   dropConfig(project);
+  put(`${project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local' });
   g(project, 'worktree', 'add', '-q', '-b', 'side', wt);
+  put(`${wt}/.forja/config.json`, { ...CONFIG, configSource: 'local', approvers: ['Other'] });
   try {
-    assert.equal(await run(['init', '--project', wt, '--answers', JSON.stringify({ repo: 'o/r', approvers: ['Owner'] }), '--no-gh'], harness().o), 0);
-    assert.equal(readJson(`${project}/.git/forja/config.json`).configSource, 'local');
-    assert.equal(loadProjectConfig(project).configSource, 'local');
+    for (const cmd of [['init', '--answers', JSON.stringify({ repo: 'o/r', approvers: ['Owner'] }), '--no-gh'], ['start'], ['doctor']]) {
+      const H = harness();
+      assert.equal(await run([cmd[0], '--project', wt, ...cmd.slice(1)], H.o), 1, cmd[0]);
+      assert.match(H.text(), /linked git worktree/);
+      assert.ok(H.text().includes(`${root}/proj`), H.text());
+    }
+    assert.equal(await run(['status', '--project', wt], harness().o), 0);
+    assert.equal(await run(['stop', '--project', wt], harness().o), 0);
+    assert.deepEqual(readJson(`${project}/.git/forja/config.json`).approvers, ['Owner']);
+    assert.equal(existsSync(`${wt}/.forja/config.json`), true);
   } finally { rm(root); }
 });
 

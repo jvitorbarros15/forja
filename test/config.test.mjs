@@ -481,3 +481,17 @@ test('an untracked or ignored .forja/config.json in forja-main is not a merged c
     assert.equal(isSetUp(proj), false);
   } finally { cleanup(proj, wt); }
 });
+
+test('the forja-main of another worktree of the repo is not a stray one, a forja-main outside a -forja-wt folder is', () => {
+  const proj = gitProject({ ...base, configSource: 'repo' }), other = `${path.dirname(proj)}/${path.basename(proj)}-b`, wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`;
+  fs.rmSync(`${proj}/.git/forja`, { recursive: true });
+  fs.writeFileSync(`${proj}/a.txt`, 'a');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'Add a');
+  git(proj, 'worktree', 'add', '-q', '--detach', `${other}-forja-wt/forja-main`);
+  try {
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /not in forja-main/.test(e.errors[0]));
+    git(proj, 'worktree', 'add', '-q', '--detach', `${path.dirname(proj)}/elsewhere/forja-main`);
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /custom worktreeRoot/.test(e.errors[0]));
+  } finally { cleanup(proj, other, `${other}-forja-wt`, wt, `${path.dirname(proj)}/elsewhere`); }
+});

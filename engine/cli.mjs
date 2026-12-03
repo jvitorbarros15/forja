@@ -410,15 +410,26 @@ function migrate(project) {
   return notes;
 }
 
+// The main worktree's folder when project is a linked worktree, else null. The local config and the git folder it lives in are shared
+// by every worktree of a repo, so Forja runs from the main one only.
+function linkedMain(project) {
+  try {
+    const dir = fwd(git(project, 'rev-parse', '--path-format=absolute', '--git-dir').trim()), common = fwd(git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim());
+    return dir.toLowerCase() === common.toLowerCase() ? null : path.posix.dirname(common);
+  } catch { return null; }
+}
+
 export async function run(argv, o = {}) {
   const args = [...argv], cmd = args[0], p = args.indexOf('--project');
   const project = fwd(path.resolve(p >= 0 ? args[p + 1] : process.cwd()));
   const log = o.log ?? console.log, err = o.err ?? console.error, out = { log: s => log(plain(s)), err: s => err(plain(s)) };
   if (cmd === 'detect') { out.log(JSON.stringify(await detect(project, o), null, 2)); return 0; }
-  let notes, why;
-  try { notes = migrate(project); } catch (e) { why = first(e); }
+  const mainTree = linkedMain(project);
+  let notes = [], why;
+  if (!mainTree) try { notes = migrate(project); } catch (e) { why = first(e); }
   const lang = (() => { try { return loadProjectConfig(project).language; } catch { return 'en'; } })();
   const L = (k, v) => t(lang, k, v);
+  if (mainTree && !['stop', 'status'].includes(cmd)) { out.err(L('cli.linkedWorktree', { dir: project, main: mainTree })); return 1; }
   if (why) {
     // Old job processes can still hold files in the old state folder (Windows refuses the move): stop and status work from where the
     // state still is, every other command waits, and the move is tried again on the next command.

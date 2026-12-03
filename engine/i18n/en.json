@@ -209,6 +209,7 @@
   "cli.migrated": "Moved {from} to {to}",
   "cli.migratedStopped": "Stopped the Forja processes an older version left running. Run /forja:start to start them again.",
   "config.mainRefreshFailed": "forja-main ({dir}) could not be updated from origin: {why}. forja-main only follows the default branch: remove it with git worktree remove --force \"{dir}\" and run /forja:start again.",
+  "cli.linkedWorktree": "{dir} is a linked git worktree. Forja runs from the repository's main worktree only ({main}): its config in the git folder and its state are shared per repository, so a second worktree would run with, or overwrite, the first one's config. Run the command there.",
   "cli.migrateFailed": "Forja's old files could not be moved out of the project folder yet ({why}). Old Forja jobs are probably still running: wait for them to finish or stop them, then run the command again. Only stop and status work until then.",
   "cli.usage": "usage: cli.mjs detect|init|start|stop|status|doctor --project <dir>",
   "cli.answersBad": "Could not read the answers: {why}",
