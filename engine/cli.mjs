@@ -151,14 +151,17 @@ function init(project, args, o, L, out) {
   const { cfg: given, bad } = fromAnswers(answers);
   if (bad) { out.err(bad.map(k => L('cli.answersUnknown', { key: k })).join('\n')); return 2; }
   const localDir = localDirOf(project), localFile = localDir && `${localDir}/config.json`, repoFile = `${project}/.forja/config.json`;
-  let existing = {}, hadFile = false;
+  // A local config never starts from the checkout's .forja/config.json: a branch can carry keys there nobody was asked about (a check
+  // command, ui.serve). A repo config is that file itself, so it is edited in place.
+  let own = null, checkout = null;
   try {
-    if (localFile && existsSync(localFile)) existing = JSON.parse(readFileSync(localFile, 'utf8'));
-    else if (existsSync(repoFile)) { existing = JSON.parse(readFileSync(repoFile, 'utf8')); hadFile = true; }
+    if (localFile && existsSync(localFile)) own = JSON.parse(readFileSync(localFile, 'utf8'));
+    else if (existsSync(repoFile)) checkout = JSON.parse(readFileSync(repoFile, 'utf8'));
   } catch (e) { out.err(L('cli.answersBad', { why: first(e) })); return 2; }
-  if (!isObj(existing)) existing = {};
-  const configSource = given.configSource ?? existing.configSource ?? (hadFile ? 'repo' : 'local');
-  const min = minimal(merge(existing, { ...given, configSource }));
+  const hadFile = existsSync(repoFile) && !own;
+  const configSource = given.configSource ?? (isObj(own) ? own.configSource : undefined) ?? (hadFile ? 'repo' : 'local');
+  const base = (configSource === 'repo' ? own ?? checkout : own) ?? {};
+  const min = minimal(merge(isObj(base) ? base : {}, { ...given, configSource }));
 
   const tmp = mkdtempSync(`${os.tmpdir()}/forja-init-`);
   let cfg;

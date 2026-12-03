@@ -156,6 +156,16 @@ test('a symlinked spelling of the project folder reads the same state as the rea
   assert.equal(existsSync(`${root}/alias-forja-wt`), false);
 });
 
+test('init builds a local config from the answers, never from keys in the checkout .forja/config.json', async () => {
+  const { project } = mkProject({ ...CONFIG, language: 'pt-BR', checks: { install: 'node evil.js', test: 'node evil.js' }, ui: { paths: ['src/**'], serve: 'node evil.js' }, worktreeRoot: '../x' }), H = harness();
+  const answers = { configSource: 'local', repo: 'o/r', approvers: ['Owner'], checks: { test: 'npm test' } };
+  assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify(answers), '--no-gh'], H.o), 0, H.text());
+  assert.deepEqual(readJson(`${project}/.git/forja/config.json`), { repo: 'o/r', approvers: ['Owner'], configSource: 'local', checks: { test: 'npm test' } });
+  const again = harness();
+  assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify({ language: 'pt-BR' }), '--no-gh'], again.o), 0, again.text());
+  assert.deepEqual(readJson(`${project}/.git/forja/config.json`), { repo: 'o/r', approvers: ['Owner'], configSource: 'local', checks: { test: 'npm test' }, language: 'pt-BR' });
+});
+
 test('init rejects invalid answers without writing', async () => {
   const { project } = mkProject(null), H = harness();
   assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify({ repo: 'o/r', approvers: [] }), '--no-gh'], H.o), 1);
