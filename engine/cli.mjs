@@ -14,7 +14,7 @@ import { launch as realLaunch } from './runner.mjs';
 import { bin as claudeBinOf } from './vendors/claude.mjs';
 import { dashboardUrl } from './server.mjs';
 import { gh as realGh, git, read, readJson, writeJson } from './state.mjs';
-import { checkMain, createMain, ensureMain, refreshMain, remoteDefault } from './worktree.mjs';
+import { checkMain, createMain, ensureMain, refreshMain } from './worktree.mjs';
 
 const ENGINE = path.dirname(fileURLToPath(import.meta.url)), SERVER = `${ENGINE}/server.mjs`, RUNNER = `${ENGINE}/runner.mjs`;
 const fwd = p => p.replace(/\\/g, '/');
@@ -241,19 +241,20 @@ function stopNames(cfg, names, L, log) {
   if (Object.keys(left).length) writeJson(pidsFile(cfg), left); else rmSync(pidsFile(cfg), { force: true });
 }
 
-// The first start of a repo config creates forja-main from the remote's default branch, installs nothing and reads the config from
-// there; a forja-main made before the config was merged is fast-forwarded the same way. Nothing configured runs before the whole
-// config has loaded and validated.
-// A merged config is only trusted while forja-main is at (or behind) the remote's default branch, not a branch its own config names: a commit made inside it is not the merged config.
+// A merged config is only trusted while forja-main is at (or behind) the tip of the branch origin's own config names, checked against
+// what origin reports and not against anything a config or a local ref says: a commit made inside forja-main is not the merged config.
 function loadChecked(project) {
   const cfg = loadProjectConfig(project);
-  if (cfg.configSource === 'repo') try { checkMain(cfg.paths.main, remoteDefault(project)); } catch (e) { throw new ConfigError([e.message]); }
+  if (cfg.configSource === 'repo') try { checkMain(project, cfg.paths.main, cfg.defaultBranch); } catch (e) { throw Object.assign(new ConfigError([e.message]), { unmerged: !!e.stale }); }
   return cfg;
 }
 
+// The first start of a repo config creates forja-main from the remote's default branch, installs nothing and reads the config from
+// there; a forja-main made before the config was merged is fast-forwarded the same way. Nothing configured runs before the whole
+// config has loaded and validated.
 function refresh(project, notMerged) {
   try { refreshMain(project); } catch (e) {
-    throw new ConfigError([...notMerged.errors, t('en', 'config.mainRefreshFailed', { dir: mainDirOf(project), why: first(e.stderr || e) })]);
+    throw new ConfigError([...notMerged.errors, t('en', 'config.mainRefreshFailed', { dir: mainDirOf(project), why: e.stderr ? first(e.stderr) : String(e.message ?? e).split('\n')[0] })]);
   }
   return loadChecked(project);
 }

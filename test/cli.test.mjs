@@ -18,13 +18,18 @@ const put = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSyn
 const tmp = () => canon(mkdtempSync(`${tmpdir()}/forja-cli-`));
 const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const CONFIG = { repo: 'o/r', approvers: ['Owner'] };
-// A merged repo config is the one committed at forja-main's HEAD.
+// A merged repo config is the one committed at forja-main's HEAD, and forja-main is a worktree of the project at origin's main: the
+// config goes to origin through a scratch clone, as a merged PR would.
 const putMain = (main, config) => {
-  put(`${main}/.forja/config.json`, config);
-  if (!existsSync(`${main}/.git`)) g(main, 'init', '-q', '-b', 'main');
-  g(main, 'add', '-A');
-  g(main, 'commit', '-q', '--allow-empty', '-m', 'Merge');
-  g(main, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const root = dirname(dirname(main)), project = `${root}/proj`, scratch = `${root}/scratch`;
+  if (!existsSync(scratch)) g(root, 'clone', '-q', `${root}/origin.git`, scratch);
+  put(`${scratch}/.forja/config.json`, config);
+  g(scratch, 'add', '-A');
+  g(scratch, 'commit', '-q', '--allow-empty', '-m', 'Merge');
+  g(scratch, 'push', '-q', 'origin', 'HEAD:main');
+  g(project, 'fetch', '-q', 'origin', 'main');
+  if (existsSync(`${main}/.git`)) g(main, 'reset', '-q', '--hard', 'origin/main');
+  else g(project, 'worktree', 'add', '-q', '--detach', main, 'origin/main');
 };
 
 function fakeBin(dir, ...names) {
@@ -41,8 +46,11 @@ function mkProject(config = CONFIG) {
   const root = tmp(), project = `${root}/proj`;
   if (config) put(`${project}/.forja/config.json`, config);
   else mkdirSync(project, { recursive: true });
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', `${root}/origin.git`], { windowsHide: true });
   g(project, 'init', '-q', '-b', 'main');
-  g(project, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  g(project, 'commit', '-q', '--allow-empty', '-m', 'Add base');
+  g(project, 'remote', 'add', 'origin', `${root}/origin.git`);
+  g(project, 'push', '-q', '-u', 'origin', 'main');
   return { root, project };
 }
 
@@ -93,8 +101,7 @@ test('init writes defaultBranch only when it is not main', async () => {
 test('detect reports the repo default branch, from origin/HEAD first and gh as the fallback', async () => {
   const { project } = mkProject(null), H = harness({ ghOut: (...a) => (a[0] === 'repo' ? 'trunk\n' : '') });
   g(project, 'init', '-q', '-b', 'master');
-  g(project, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
-  g(project, 'remote', 'add', 'origin', 'https://github.com/o/r.git');
+  g(project, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git');
   H.o.env = { PATH: '' };
   assert.equal(await run(['detect', '--project', project], H.o), 0);
   assert.equal(JSON.parse(H.logs.join('\n')).defaultBranch, 'trunk');
@@ -253,8 +260,7 @@ test('doctor fails when gh is not logged in', async () => {
 
 test('detect reads package scripts', async () => {
   const { project } = mkProject(null), H = harness({ ghOut: (...a) => (a[0] === 'api' ? 'me\n' : "Token scopes: 'gist', 'repo'\n") });
-  g(project, 'init', '-q', '-b', 'main');
-  g(project, 'remote', 'add', 'origin', 'https://github.com/o/r.git');
+  g(project, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git');
   put(`${project}/package.json`, { scripts: { test: 'node --test', build: 'tsc' } });
   H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'codex') };
   assert.equal(await run(['detect', '--project', project], H.o), 0);
@@ -414,6 +420,83 @@ test('ensureMain compares forja-main with the origin sha it merged, so a fetch b
     ensureMain(loadProjectConfig(project), { install: false });
     assert.equal(g(`${root}/proj-forja-wt/forja-main`, 'rev-parse', 'HEAD').trim(), b);
     assert.equal(g(project, 'rev-parse', 'refs/remotes/origin/main').trim(), c);
+  } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
+});
+
+test('ensureMain accepts a HEAD another process moved to a newer origin commit while it merged', () => {
+  const { root, project } = mkRepo(), main = `${root}/proj-forja-wt/forja-main`;
+  try {
+    createMain(project);
+    put(`${project}/b.txt`, 'b\n');
+    g(project, 'add', '-A');
+    g(project, 'commit', '-qm', 'Add b');
+    g(project, 'push', '-q', 'origin', 'main');
+    put(`${project}/c.txt`, 'c\n');
+    g(project, 'add', '-A');
+    g(project, 'commit', '-qm', 'Add c');
+    const c = g(project, 'rev-parse', 'HEAD').trim();
+    g(project, 'reset', '-q', '--hard', 'HEAD~1');
+    put(`${project}/.git/hooks/post-merge`, `#!/bin/sh\ngit update-ref --no-deref HEAD ${c}\ngit update-ref refs/remotes/origin/main ${c}\n`);
+    chmodSync(`${project}/.git/hooks/post-merge`, 0o755);
+    ensureMain(loadProjectConfig(project), { install: false });
+    assert.equal(g(main, 'rev-parse', 'HEAD').trim(), c);
+  } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
+});
+
+test('ensureMain says so when origin/<branch> is missing after the fetch, not that forja-main has a commit of its own', () => {
+  const { root, project } = mkRepo();
+  try {
+    createMain(project);
+    const cfg = loadProjectConfig(project);
+    g(project, 'config', 'remote.origin.fetch', '+refs/heads/none:refs/remotes/origin/none');
+    g(project, 'update-ref', '-d', 'refs/remotes/origin/main');
+    assert.throws(() => ensureMain(cfg, { install: false }), e => /origin\/main is not in this repository/.test(e.message) && !/commit of its own/.test(e.message));
+  } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
+});
+
+test('a defaultBranch set in the config on the remote default branch starts again and again, and doctor passes', async () => {
+  const { root, project } = mkRepo(), launched = [];
+  put(`${project}/.forja/config.json`, { ...readJson(`${project}/.forja/config.json`), defaultBranch: 'develop' });
+  g(project, 'add', '-f', '.forja/config.json');
+  g(project, 'commit', '-qm', 'Set defaultBranch');
+  g(project, 'push', '-q', 'origin', 'main');
+  g(project, 'checkout', '-q', '-b', 'develop');
+  put(`${project}/d.txt`, 'd\n');
+  g(project, 'add', '-A');
+  g(project, 'commit', '-qm', 'Add d');
+  g(project, 'push', '-q', '-u', 'origin', 'develop');
+  g(project, 'checkout', '-q', 'main');
+  const launch = (ctx, argv) => { launched.push(argv); return spawnDetached(process.execPath, argv[0].endsWith('server.mjs') ? argv : idle, { cwd: ctx.cfg.paths.project }); };
+  try {
+    for (let n = 0; n < 3; n++) {
+      const H = harness({ launch });
+      assert.equal(await run(['start', '--project', project], H.o), 0, H.text());
+      assert.equal(await run(['stop', '--project', project], harness().o), 0);
+    }
+    const D = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+    D.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    assert.equal(await run(['doctor', '--project', project], D.o), 0, D.text());
+    assert.equal(g(`${root}/proj-forja-wt/forja-main`, 'rev-parse', 'HEAD').trim(), g(project, 'rev-parse', 'origin/develop').trim());
+  } finally { await run(['stop', '--project', project], harness().o); try { rmSync(root, { recursive: true, force: true }); } catch {} }
+});
+
+test('moving refs/remotes/origin/main to the attacker commit does not get it past start and doctor', async () => {
+  const { root, project } = mkRepo(), main = `${root}/proj-forja-wt/forja-main`, launched = [];
+  createMain(project);
+  put(`${main}/.forja/config.json`, { ...readJson(`${main}/.forja/config.json`), approvers: ['attacker'], defaultBranch: 'x' });
+  g(main, 'commit', '-qam', 'Change approvers and branch');
+  g(main, 'push', '-q', 'origin', 'HEAD:refs/heads/x');
+  g(main, 'update-ref', 'refs/remotes/origin/x', 'HEAD');
+  g(main, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const H = harness();
+  H.o.launch = (ctx, argv) => { launched.push(argv); return spawnDetached(process.execPath, idle, { cwd: project }); };
+  try {
+    assert.equal(await run(['start', '--project', project], H.o), 1);
+    assert.equal(launched.length, 0);
+    const D = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+    D.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    assert.equal(await run(['doctor', '--project', project], D.o), 1);
+    assert.match(D.text(), /\[FAIL\]/);
   } finally { try { rmSync(root, { recursive: true, force: true }); } catch {} }
 });
 
