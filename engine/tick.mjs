@@ -254,7 +254,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
 
   // Nothing merges unless every review ran on the build that would merge: each review file of that build's round names
   // the commit it reviewed, and it must be the one build.md recorded.
-  const shaOf = text => (s => (/^[0-9a-f]{7,40}$/.test(s) ? s : ''))(field(text, 'Commit')?.split(' ')[0] ?? '');
+  const shaOf = text => (s => (/^[0-9a-f]{7,64}$/.test(s) ? s : ''))(field(text, 'Commit')?.split(' ')[0] ?? '');
   function unreviewed(job) {
     const dir = J(job.issue), b = read(`${dir}/build.md`), want = Object.keys(job.reviews ?? {}), rd = `${dir}/round-${field(b, 'Round')}`, sha = shaOf(b);
     if (!b.startsWith('BUILD: OK') || !want.length) return L('need.noReviewedBuild');
@@ -274,6 +274,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
   const ciReady = job => job.ci === 'pass' || (job.ci === 'none' && !cfg.pr.requireCi && !hasWorkflows() && ciAge(job) >= NO_CI_WAIT);
 
   // The merge is pinned to the build that was reviewed: a head GitHub has that is not that commit was never reviewed.
+  // The build reports the full sha, so the head must be that commit; a short one from a job started before 0.1.13 still matches by prefix.
   const headReviewed = job => (s => !!s && String(job.prHead ?? '').startsWith(s))(shaOf(read(`${J(job.issue)}/build.md`)));
 
   function approve(job) {

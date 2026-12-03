@@ -253,6 +253,8 @@
   "cli.doctor.nodeOld": "Node {v} is too old; Forja needs Node 22 or newer",
   "cli.doctor.git": "git is on PATH",
   "cli.doctor.gitMissing": "git was not found on PATH",
+  "cli.doctor.gitVersion": "{v} is new enough (2.31 or newer is needed)",
+  "cli.doctor.gitOld": "{v} is too old: Forja needs git 2.31 or newer (it asks git for absolute paths)",
   "cli.doctor.ghMissing": "gh was not found on PATH",
   "cli.doctor.ghAuth": "gh is not logged in; run: gh auth login",
   "cli.doctor.ghScope": "the gh token lacks the repo scope; run: gh auth refresh -s repo",

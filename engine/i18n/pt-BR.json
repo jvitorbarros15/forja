@@ -253,6 +253,8 @@
   "cli.doctor.nodeOld": "Node {v} é antigo demais; o Forja precisa do Node 22 ou mais novo",
   "cli.doctor.git": "git está no PATH",
   "cli.doctor.gitMissing": "git não foi encontrado no PATH",
+  "cli.doctor.gitVersion": "{v} é recente o bastante (precisa do 2.31 ou mais novo)",
+  "cli.doctor.gitOld": "{v} é antigo demais: a Forja precisa do git 2.31 ou mais novo (ela pede caminhos absolutos ao git)",
   "cli.doctor.ghMissing": "gh não foi encontrado no PATH",
   "cli.doctor.ghAuth": "gh não está autenticado; rode: gh auth login",
   "cli.doctor.ghScope": "o token do gh não tem o escopo repo; rode: gh auth refresh -s repo",

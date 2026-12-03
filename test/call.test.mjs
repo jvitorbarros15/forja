@@ -129,7 +129,7 @@ test('check fails when tier A diff leaves its paths', async () => {
   rmSync(`${wt}/src/x.js`);
   put(`${wt}/docs/new.md`, 'new\n');
   await check(E.cfg, 2, 'codex:sol', 1);
-  assert.match(rd(`${E.J(2)}/build.md`), /^BUILD: OK\nExecutor: codex:sol\nRound: 1\nCommit: [0-9a-f]+ Add job 2\nUI: no\nProtected: no\nOutside: no\n/);
+  assert.match(rd(`${E.J(2)}/build.md`), /^BUILD: OK\nExecutor: codex:sol\nRound: 1\nCommit: [0-9a-f]{40} Add job 2\nUI: no\nProtected: no\nOutside: no\n/);
   assert.equal(g(wt, 'log', '-1', '--format=%s').trim(), 'Add job 2');
 });
 
@@ -312,7 +312,7 @@ test('external review writes review file and logs limited call', async () => {
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.usage, { input: 10, output: 5, total: 15 });
   assert.equal(rd(`${E.J(31)}/round-1/review-code.md`), `VERDICT: CHANGES\nReviewer: codex:sol\nCommit: ${g(wt, 'rev-parse', 'HEAD').trim()}\n- src/a.js:1: wrong value. fix it.\n`);
-  assert.ok(rd(`${E.J(31)}/build.md`).includes(`Commit: ${g(wt, 'rev-parse', '--short', 'HEAD').trim()} `));
+  assert.ok(rd(`${E.J(31)}/build.md`).includes(`Commit: ${g(wt, 'rev-parse', 'HEAD').trim()} `));
   const [c] = calls(log);
   assert.equal(real(c.cwd), real(wt));
   assert.match(c.stdin, /Review this change against the spec/);
@@ -739,7 +739,7 @@ test('later rounds reuse the spec subject, so a custom commit pattern keeps pass
   await check(E.cfg, 74, 'claude:sonnet', 1);
   put(`${wt}/src/a.js`, 'export const a = 3;\n');
   await check(E.cfg, 74, 'claude:sonnet', 2);
-  assert.match(rd(`${E.J(74)}/build.md`), /^BUILD: OK\nExecutor: claude:sonnet\nRound: 2\nCommit: [0-9a-f]+ ABC-1 do the thing/);
+  assert.match(rd(`${E.J(74)}/build.md`), /^BUILD: OK\nExecutor: claude:sonnet\nRound: 2\nCommit: [0-9a-f]{40} ABC-1 do the thing/);
   assert.equal(g(wt, 'rev-list', '--count', 'origin/main..HEAD').trim(), '2');
 });
 

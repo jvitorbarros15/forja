@@ -1020,6 +1020,17 @@ test('the merge uses pr.mergeMethod (squash by default), keeps the head pin and 
   }
 });
 
+test('the merge is pinned to the full sha of the reviewed build: a head sharing only its first digits is not it, a short sha from an older job still is', () => {
+  const C = mkEnv(CLAUDE_ONLY), pr = { stage: 'pr', pr: 9, prState: 'open', ci: 'pass', tier: 'A', reviews: R }, other = 'abc1234'.padEnd(40, '1');
+  put(`${C.J(20)}/build.md`, `BUILD: OK\nRound: 1\nCommit: ${HEAD} Add x\n`);
+  put(`${C.J(20)}/round-1/review-code.md`, `VERDICT: PASS\nCommit: ${HEAD}\n`);
+  assert.equal(C.T.stepFor(job({ issue: 20, ...pr, prHead: HEAD }), {}).step, 'merge');
+  assert.notEqual(C.T.stepFor(job({ issue: 20, ...pr, prHead: other }), {}).step, 'merge');
+  put(`${C.J(21)}/build.md`, 'BUILD: OK\nRound: 1\nCommit: abc1234 Add x\n');
+  put(`${C.J(21)}/round-1/review-code.md`, `VERDICT: PASS\nCommit: ${HEAD}\n`);
+  assert.equal(C.T.stepFor(job({ issue: 21, ...pr, prHead: HEAD }), {}).step, 'merge');
+});
+
 test('the tick warns once when the open-issue list hits the 500 limit', () => {
   const C = mkEnv(MULTI), logs = [];
   const full = Array.from({ length: 500 }, (_, i) => ({ number: i + 1, title: 'x', labels: [{ name: 'bug' }] }));

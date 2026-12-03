@@ -133,7 +133,7 @@ export async function check(cfg, n, exec, round, failed = '') {
         if (extra.length) {
           git(wt, 'reset', '-q', before);
           notes = L('check.commitChanged', { files: extra.join(', ') });
-        } else commit = git(wt, 'log', '-1', '--format=%h %s', head).trim();
+        } else commit = git(wt, 'log', '-1', '--format=%H %s', head).trim();
       }
     }
   }

@@ -336,6 +336,8 @@ async function doctor(project, o, L, out) {
 
   ok(Number(process.versions.node.split('.')[0]) >= 22, L('cli.doctor.node', { v: process.versions.node }), L('cli.doctor.nodeOld', { v: process.versions.node }));
   ok(!!which('git', env, [], project), L('cli.doctor.git'), L('cli.doctor.gitMissing'));
+  const gv = /git version (\d+)\.(\d+)\S*/.exec(execOf(o, env)('git', ['--version']));
+  if (gv) ok(+gv[1] > 2 || (+gv[1] === 2 && +gv[2] >= 31), L('cli.doctor.gitVersion', { v: gv[0] }), L('cli.doctor.gitOld', { v: gv[0] }));
   if (!which('gh', env, [], project)) add('FAIL', L('cli.doctor.ghMissing'));
   else {
     let authed = true, text = '';

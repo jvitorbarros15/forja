@@ -231,6 +231,16 @@ test('doctor passes with every tool present and fails on a missing check command
   assert.match(H2.text(), /\[FAIL\] vendor codex is enabled but codex-missing was not found/);
 });
 
+test('doctor fails with the version when git is older than 2.31', async () => {
+  const { project } = mkProject();
+  for (const [version, code, line] of [['git version 2.30.2', 1, /\[FAIL\] git version 2\.30\.2 is too old/], ['git version 2.9.5', 1, /\[FAIL\] git version 2\.9\.5 is too old/], ['git version 2.31.0', 0, /\[ok\] git version 2\.31\.0 is new enough/], ['git version 3.0.1.windows.1', 0, /\[ok\] git version 3\.0\.1\.windows\.1 is new enough/]]) {
+    const H = harness({ ghOut: () => "Token scopes: 'repo'\n", exec: (cmd) => (cmd === 'git' ? `${version}\n` : '') });
+    H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    assert.equal(await run(['doctor', '--project', project], H.o), code, H.text());
+    assert.match(H.text(), line);
+  }
+});
+
 test('doctor fails when gh is not logged in', async () => {
   const { project } = mkProject(), H = harness({ ghOut: () => { throw new Error('not logged in'); } });
   H.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
