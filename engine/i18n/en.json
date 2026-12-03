@@ -143,6 +143,7 @@
   "need.readyProtected": "PR #{pr} is ready: checks, reviews, final approval and CI passed. It touches protected paths (.forja, workflows or .claude), which only go to main with your Approve.",
   "check.noChanges": "No changes against origin/{branch}.",
   "check.outsidePaths": "Tier {tier} may only change files matching {paths}; this changes {files}.",
+  "check.commitChanged": "The commit differs from what was checked ({files}), so it was undone. Something changed the files while Forja committed; check the build and test commands.",
   "check.nothingChanged": "The builder changed nothing this round.",
   "check.badCommit": "Bad commit subject (it must match {pattern}): {subject}",
   "check.uiNoServer": "ui.serve did not answer on port {port}.",

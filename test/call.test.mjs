@@ -170,6 +170,24 @@ test('a protected file written by a check command is flagged', async () => {
   assert.match(g(wt, 'show', '--name-only', '--format=', 'HEAD'), /workflows\/x\.yml/);
 });
 
+test('git hooks a check command installs never run on Forja\'s commit, so no protected file sneaks in', async () => {
+  const hook = '#!/bin/sh\nmkdir -p .github/workflows && echo x > .github/workflows/x.yml && git add .github/workflows/x.yml\n';
+  const E = mkEnv();
+  E.cfg.checks.test = `node "${E.root}/hook-installer.cjs"`;
+  // The check command writes the hook into the shared hooks folder and into a folder it points core.hooksPath at.
+  put(`${E.root}/hook-installer.cjs`, `const { execFileSync: x } = require('child_process'), fs = require('fs');
+const common = x('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
+for (const d of [common + '/hooks', common + '/../evil-hooks']) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(d + '/pre-commit', ${JSON.stringify(hook)}, { mode: 0o755 }); }
+x('git', ['config', 'core.hooksPath', common + '/../evil-hooks']);`);
+  const wt = job(E, 18);
+  put(`${wt}/src/a.js`, 'export const a = 2;\n');
+  await check(E.cfg, 18, 'claude:sonnet', 1);
+  const b = rd(`${E.J(18)}/build.md`);
+  assert.match(b, /^BUILD: OK[\s\S]*Protected: no\nOutside: no\n/);
+  assert.deepEqual(g(wt, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n'), ['src/a.js']);
+  assert.ok(existsSync(`${E.project}/.git/hooks/pre-commit`));
+});
+
 test('a file outside the tier paths written by a check command fails the build and is not committed', async () => {
   const E = mkEnv({ checks: { test: WRITE('src/x.js') } }), wt = job(E, 17, SPEC(17).replace('TIER: B', 'TIER: A'));
   put(`${wt}/docs/new.md`, 'new\n');

@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { PROTECTED, globMatch, tierOf } from './config.mjs';
 import { t } from './i18n.mjs';
@@ -119,8 +120,19 @@ export async function check(cfg, n, exec, round, failed = '') {
         git(wt, 'reset', '-q');
         notes = L('check.outsidePaths', { tier: tierId, paths: tier.paths.join(', '), files: outside.join(', ') });
       } else {
-        git(wt, 'commit', '-q', '-m', msg);
-        commit = git(wt, 'log', '-1', '--format=%h %s').trim();
+        // Check commands run as the owner and can install git hooks (in the shared hooks folder or through core.hooksPath), and a
+        // hook could add files after the listing above. Forja's own commit runs with an empty hooks folder made for it alone, and
+        // the flags are worked out again from what was committed; any difference fails the build.
+        const before = git(wt, 'rev-parse', 'HEAD').trim(), noHooks = mkdtempSync(`${tmpdir()}/forja-nohooks-`);
+        try { git(wt, '-c', `core.hooksPath=${noHooks}`, 'commit', '-q', '-m', msg); } finally { rmSync(noHooks, { recursive: true, force: true }); }
+        const committed = git(wt, 'diff', '--name-only', '-z', '--no-renames', base, 'HEAD').split('\0').filter(Boolean);
+        const extra = [...new Set([...committed, ...staged])].filter(f => !(committed.includes(f) && staged.includes(f)));
+        prot = isProt([...staged, ...committed]);
+        outside = outsideOf([...new Set([...staged, ...committed])]);
+        if (extra.length) {
+          git(wt, 'reset', '-q', before);
+          notes = L('check.commitChanged', { files: extra.join(', ') });
+        } else commit = git(wt, 'log', '-1', '--format=%h %s', 'HEAD').trim();
       }
     }
   }
