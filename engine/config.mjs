@@ -72,6 +72,18 @@ function merge(base, over) {
 }
 
 const fwd = (p) => p.replace(/\\/g, '/');
+// git reports canonical paths (symlinks resolved, long Windows names) while a project path is whatever the caller passed, so two paths
+// are compared only after canon: the nearest existing ancestor resolved, the rest kept as written.
+export function canon(p) {
+  const abs = path.resolve(p), rest = [];
+  for (let cur = abs; ; cur = path.dirname(cur)) {
+    try { return fwd(path.join(fs.realpathSync.native(cur), ...rest)); } catch { if (path.dirname(cur) === cur) return fwd(abs); rest.unshift(path.basename(cur)); }
+  }
+}
+export function samePath(a, b) {
+  const x = canon(a), y = canon(b);
+  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
 const ENTRY = /^(claude|codex|gemini|agy|ollama|local):[\w.:-]+$/;
 
 export function reviewerAgentPath(main, p, checkReal = false) {
@@ -231,10 +243,10 @@ export function localIgnored(projectDir) {
 // A forja-main worktree of this repo somewhere other than the derived folder: one made by 0.1.9 or earlier for a custom worktreeRoot.
 // The derived folder of another worktree of the repo (<x>-forja-wt/forja-main) is that worktree's own, not a stray.
 function strayMain(projectDir) {
-  const dir = mainDirOf(projectDir).toLowerCase();
+  const dir = mainDirOf(projectDir);
   try {
     return git(projectDir, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '))
-      .map((l) => fwd(l.slice(9).trim())).find((p) => path.posix.basename(p) === 'forja-main' && p.toLowerCase() !== dir && !path.posix.basename(path.posix.dirname(p)).endsWith('-forja-wt')) ?? null;
+      .map((l) => fwd(l.slice(9).trim())).find((p) => path.posix.basename(p) === 'forja-main' && !samePath(p, dir) && !path.posix.basename(path.posix.dirname(p)).endsWith('-forja-wt')) ?? null;
   } catch { return null; }
 }
 

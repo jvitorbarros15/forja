@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, canon, isSetUp, samePath, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
@@ -277,7 +277,7 @@ test('a worktreeRoot in the merged config does not move forja-main from where th
 
 test('a local config lives in the git folder, may set worktreeRoot, and its overrides come from there', () => {
   const proj = gitProject({ ...base, configSource: 'local', worktreeRoot: '../elsewhere', language: 'pt-BR' }), root = `${path.dirname(proj)}/elsewhere`;
-  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, local = `${proj}/.git/forja`.replace(/\\/g, '/');
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, local = canon(`${proj}/.git/forja`);
   try {
     assert.equal(localDirOf(proj), local);
     let cfg = loadProjectConfig(proj);
@@ -373,7 +373,7 @@ test('a merged config always wins over the local config', () => {
 });
 
 test('an older local config in the project folder moves once into the git folder, with its overrides', () => {
-  const proj = gitProject(null), old = `${proj}/.forja`, local = `${proj}/.git/forja`.replace(/\\/g, '/');
+  const proj = gitProject(null), old = `${proj}/.forja`, local = canon(`${proj}/.git/forja`);
   try {
     project({ ...base, configSource: 'local', reviewers: { a: { agent: '.forja/agents/review-a.md' }, b: { agent: 'custom/b.md' } } }, proj);
     for (const [f, text] of [['.forja/agents/builder.md', 'B'], ['.forja/agents/review-a.md', 'A'], ['.forja/prompts/code.md', 'C'], ['custom/b.md', 'R']]) {
@@ -494,4 +494,17 @@ test('the forja-main of another worktree of the repo is not a stray one, a forja
     git(proj, 'worktree', 'add', '-q', '--detach', `${path.dirname(proj)}/elsewhere/forja-main`);
     assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /custom worktreeRoot/.test(e.errors[0]));
   } finally { cleanup(proj, other, `${other}-forja-wt`, wt, `${path.dirname(proj)}/elsewhere`); }
+});
+
+test('samePath compares real paths: a symlinked parent, a path not made yet and, on Windows, letter case', () => {
+  const proj = gitProject(null), dir = path.dirname(proj), alias = `${dir}-alias`;
+  try {
+    fs.symlinkSync(dir, alias, 'junction');
+    const via = `${alias}/${path.basename(proj)}`;
+    assert.equal(samePath(via, proj), true);
+    assert.equal(samePath(`${via}/.git/forja/agents`, `${proj}/.git/forja/agents`), true);
+    assert.equal(samePath(`${via}-forja-wt/forja-main`, `${proj}-forja-wt/forja-main`), true);
+    assert.equal(samePath(via, `${proj}-b`), false);
+    if (process.platform === 'win32') assert.equal(samePath(proj, proj.toUpperCase()), true);
+  } finally { try { fs.unlinkSync(alias); } catch {} cleanup(proj); }
 });

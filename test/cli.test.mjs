@@ -6,7 +6,7 @@ import { delimiter, dirname, resolve } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../engine/cli.mjs';
-import { loadProjectConfig } from '../engine/config.mjs';
+import { canon, loadProjectConfig } from '../engine/config.mjs';
 import { alive, killTree, spawnDetached } from '../engine/platform.mjs';
 import { readJson } from '../engine/state.mjs';
 
@@ -505,7 +505,7 @@ test('init, start and doctor refuse a linked worktree and name the main one, whi
       const H = harness();
       assert.equal(await run([cmd[0], '--project', wt, ...cmd.slice(1)], H.o), 1, cmd[0]);
       assert.match(H.text(), /linked git worktree/);
-      assert.ok(H.text().includes(`${root}/proj`), H.text());
+      assert.ok(H.text().includes(canon(project)), H.text());
     }
     assert.equal(await run(['status', '--project', wt], harness().o), 0);
     assert.equal(await run(['stop', '--project', wt], harness().o), 0);
@@ -708,7 +708,7 @@ test('a repo install whose forja-main sits in an old custom worktreeRoot refuses
   try {
     assert.equal(await run(['start', '--project', project], H.o), 1, H.text());
     assert.match(H.text(), /custom worktreeRoot is no longer supported in repo mode/);
-    assert.ok(H.text().includes(`git worktree move "${old}" "${root}/proj-forja-wt/forja-main"`), H.text());
+    assert.ok(H.text().includes(`git worktree move "${canon(old)}" "${root}/proj-forja-wt/forja-main"`), H.text());
     assert.equal(existsSync(`${root}/proj-forja-wt/forja-main`), false);
     assert.equal(existsSync(marker), false);
     const D = harness({ ghOut: () => "Token scopes: 'repo'\n" });
