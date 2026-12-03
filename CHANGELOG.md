@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.13 - 2026-12-03
+
+### Security
+
+- The project is resolved once, at every entry point (the CLI, the runner and the dashboard server): git's top folder of the folder given, canonical. A subfolder of the repo, or a folder that is not in a git repo, is refused with a message naming the top folder (`status` and `stop` still work from a subfolder, on the top folder's state). Before, a subfolder got a state folder and a `forja-main` of its own inside the checkout, and a second runner could start beside the first. Every spelling of the same folder (a symlink, a short Windows name, other letter case) now uses the same state and `forja-main` folders.
+- Every git call runs with `safe.bareRepository=explicit` (the agents' too), so a branch that tracks a folder shaped like a bare repo (`HEAD`, `config`, `objects`, `refs`) can no longer make that folder a repository with a local config of its own, nor have git run a command from its `config`.
+- `/forja:doctor` and `/forja:setup` no longer import or run anything from the project to look for Playwright: they read `node_modules/playwright/package.json` and look for the browser in Playwright's cache folder, as data. A `node_modules/playwright` tracked by a branch is never executed.
+- `forja-main` must be at `origin/<default branch>` (or behind it, until the fast-forward): `/forja:start` and `/forja:doctor` refuse when it holds a commit of its own, such as one a check command made to change the approvers, and say to run `git -C <forja-main> reset --hard origin/<branch>` once checked. Before, that commit was read as the merged config.
+- `/forja:setup` builds a local config from your answers and the existing local config only, never from keys in the checkout's `.forja/config.json` (a branch could carry a hidden `checks.install` or `ui.serve` there).
+- The build report and the reviewed-head pin use the full commit sha instead of a 7-digit prefix. A build report from an earlier version, with a short sha, is still read.
+
+### Fixed
+
+- The state folder follows the `worktreeRoot` of a local config, so a project whose parent folder is not writable no longer gets stuck after the 0.1.11 move of the state; `/forja:doctor` checks that the state folder is writable. A merged config keeps the derived folder.
+- A title hold over a dropped or closed job now removes that job's files like a restart does, so a redo does not reuse its old `issue.md`, `spec.md` or `build.md`. A held issue is read again only when GitHub says it changed, not on every cycle.
+- `/forja:doctor` checks that git is 2.31 or newer (Forja asks git for absolute paths) and fails with the version when it is not.
+- The README and SECURITY.md now say that events lagging behind the title are caught only when the issue already has an earlier rename, and that events Forja cannot read leave the issue for the next cycle instead of holding it.
+
 ## 0.1.12 - 2026-12-03
 
 ### Fixed
