@@ -236,6 +236,14 @@ test('execStep sets deploy command running before the call and passes bg argumen
   assert.equal(readJson(E.P.commands)[0].status, 'running');
 });
 
+test('a runner started in a subfolder of the repo refuses and writes no state', async () => {
+  const E = mkEnv(), errs = [], sub = `${E.project}/packages/app`;
+  mkdirSync(sub, { recursive: true });
+  assert.equal(await run(['--project', sub, '--once'], { ...E.opts, err: m => errs.push(m) }), 1);
+  assert.match(errs[0], /not the top folder of its git repository/);
+  assert.equal(existsSync(`${sub}-forja-wt`), false);
+});
+
 test('second runner on same project exits with lock error', { timeout: 60e3 }, async () => {
   const E = mkEnv(), errs = [], holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true });
   E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));

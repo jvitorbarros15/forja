@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DEFAULTS, canon, isSetUp, samePath, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, canon, isSetUp, projectTop, samePath, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
@@ -507,5 +507,22 @@ test('samePath compares real paths: a symlinked parent, a path not made yet and,
     assert.equal(samePath(`${via}-forja-wt/forja-main`, `${proj}-forja-wt/forja-main`), true);
     assert.equal(samePath(via, `${proj}-b`), false);
     if (process.platform === 'win32') assert.equal(samePath(proj, proj.toUpperCase()), true);
+  } finally { try { fs.unlinkSync(alias); } catch {} fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('projectTop resolves a repo to its canonical top folder for every spelling and flags a subfolder', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-top-')), proj = `${base}/real`, alias = `${base}/alias`;
+  fs.mkdirSync(`${proj}/packages/app`, { recursive: true });
+  git(proj, 'init', '-q', '-b', 'main');
+  try {
+    fs.symlinkSync(proj, alias, 'junction');
+    const real = projectTop(proj), via = projectTop(alias), sub = projectTop(`${proj}/packages/app`);
+    assert.equal(real.ok, true);
+    assert.equal(via.ok, true);
+    assert.equal(via.top, real.top);
+    assert.equal(stateDirOf(via.top), stateDirOf(real.top));
+    assert.equal(sub.ok, false);
+    assert.equal(sub.top, real.top);
+    assert.equal(projectTop(`${base}/missing`).top, null);
   } finally { try { fs.unlinkSync(alias); } catch {} fs.rmSync(base, { recursive: true, force: true }); }
 });

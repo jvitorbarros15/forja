@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strings, t } from './i18n.mjs';
 import { alive, aliveAsync, exe } from './platform.mjs';
-import { loadProjectConfig, stateDirOf } from './config.mjs';
+import { loadProjectConfig, projectTop, stateDirOf } from './config.mjs';
 import { idsOf, locked, paths, pruneCommands, read, readJson, writeJson } from './state.mjs';
 import { ID_RE } from './tick.mjs';
 import { chat } from './triage.mjs';
@@ -398,15 +398,19 @@ export async function serve(cfg, o = {}) {
 
 if (resolve(process.argv[1] ?? '').toLowerCase() === resolve(SELF).toLowerCase()) {
   const args = process.argv.slice(2), val = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
-  const project = val('--project') ?? process.cwd();
+  const at = projectTop(val('--project') ?? process.cwd()), project = at.top ?? at.given;
   try {
+    if (!at.ok) throw new Error(at.top ? t('en', 'cli.notTopLevel', { dir: at.given, top: at.top }) : t('en', 'cli.notGitRepo', { dir: at.given }));
     const cfg = loadProjectConfig(project), s = await serve(cfg, { port: val('--port') === undefined ? undefined : Number(val('--port')), host: val('--host') });
     console.log(`Forja dashboard: ${dashboardUrl(cfg.paths.state)}`);
     for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => s.close().then(() => process.exit(0)));
   } catch (e) {
-    const dir = `${stateDirOf(project)}/logs`;
-    mkdirSync(dir, { recursive: true });
-    appendFileSync(`${dir}/server.log`, `${new Date().toISOString()} ${e.message}\n`);
     process.exitCode = 1;
+    if (!at.top) console.error(e.message);
+    else {
+      const dir = `${stateDirOf(project)}/logs`;
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(`${dir}/server.log`, `${new Date().toISOString()} ${e.message}\n`);
+    }
   }
 }

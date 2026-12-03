@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf } from './config.mjs';
+import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateLocal, migrateState, projectTop, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { machineInfo, parseOllamaList, recommend, runCmd } from './machine.mjs';
 import { IS_WIN, alive, killOne, killTree, safePathDirs } from './platform.mjs';
@@ -421,8 +421,16 @@ function linkedMain(project) {
 
 export async function run(argv, o = {}) {
   const args = [...argv], cmd = args[0], p = args.indexOf('--project');
-  const project = fwd(path.resolve(p >= 0 ? args[p + 1] : process.cwd()));
   const log = o.log ?? console.log, err = o.err ?? console.error, out = { log: s => log(plain(s)), err: s => err(plain(s)) };
+  // The project is resolved once: git's top folder for the given one, canonical, and every path after is derived from it. A subfolder
+  // is refused (status and stop work from its top folder, so a second runner started there can still be reached).
+  const found = projectTop(p >= 0 ? args[p + 1] : process.cwd()), project = found.top;
+  if (!project) { out.err(t('en', 'cli.notGitRepo', { dir: fwd(found.given) })); return 1; }
+  if (!found.ok && cmd !== 'status' && cmd !== 'stop') {
+    let lang = 'en'; try { lang = loadProjectConfig(project).language; } catch {}
+    out.err(t(lang, 'cli.notTopLevel', { dir: fwd(found.given), top: project }));
+    return 1;
+  }
   if (cmd === 'detect') { out.log(JSON.stringify(await detect(project, o), null, 2)); return 0; }
   const mainTree = linkedMain(project);
   let notes = [], why;

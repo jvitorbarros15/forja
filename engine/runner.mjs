@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, configFingerprint, loadProjectConfig, mainDirOf, stateDirOf } from './config.mjs';
+import { ConfigError, configFingerprint, loadProjectConfig, mainDirOf, projectTop, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { logCall } from './models.mjs';
 import { IS_WIN, alive, exe, gone, killTree, notify as platformNotify, spawnDetached } from './platform.mjs';
@@ -433,10 +433,14 @@ export const argError = (every, only) => (!(every > 0 && Number.isFinite(every))
 
 export async function run(argv, o = {}) {
   const args = [...argv], flag = k => args.includes(k), val = (k, d) => (flag(k) ? args[args.indexOf(k) + 1] : d);
-  const project = val('--project', process.cwd()), agent = val('--agent', null), dry = flag('--dry-run'), once = flag('--once') || dry;
-  const every = Number(val('--every', 15)), only = val('--issue', null), logFile = `${stateDirOf(project)}/logs/agents.log`;
+  const agent = val('--agent', null), dry = flag('--dry-run'), once = flag('--once') || dry, err = o.err ?? console.error;
+  const every = Number(val('--every', 15)), only = val('--issue', null);
   const badArg = argError(every, only);
-  if (badArg) { (o.err ?? console.error)(badArg); return 1; }
+  if (badArg) { err(badArg); return 1; }
+  // Git's top folder of the project, canonical: a subfolder or another spelling of the folder would get its own state.
+  const at = projectTop(val('--project', process.cwd())), project = at.top;
+  if (!at.ok) { err(at.top ? t('en', 'cli.notTopLevel', { dir: at.given, top: at.top }) : t('en', 'cli.notGitRepo', { dir: at.given })); return 1; }
+  const logFile = `${stateDirOf(project)}/logs/agents.log`;
   const base = { gh: o.gh, notify: o.notify, launch: o.launch, dry, once, only: only === null ? null : Number(only), every, mem: {}, pending: new Set(), guard: {} };
 
   if (agent) {
@@ -445,7 +449,7 @@ export async function run(argv, o = {}) {
     try { await agentMain(makeCtx(loadProjectConfig(project), { ...base, log }), agent); return 0; } catch (e) { log(`agent ${agent}: ${e.message}`); return 1; }
   }
 
-  const log = o.log ?? ((...a) => console.log(stamp(...a))), err = o.err ?? console.error;
+  const log = o.log ?? ((...a) => console.log(stamp(...a)));
   let release = () => {};
   if (!dry) {
     let lang = 'en'; try { lang = loadProjectConfig(project).language; } catch {}

@@ -84,6 +84,14 @@ export function samePath(a, b) {
   const x = canon(a), y = canon(b);
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
+// The project is the top folder of its git repository, as git spells it and canonical: a subfolder, a folder that is not in a repo and
+// every other spelling of the same folder (symlink, short Windows name, case) would otherwise get its own state and forja-main.
+export function projectTop(dir) {
+  const given = canon(dir);
+  let top = null;
+  try { top = canon(git(given, 'rev-parse', '--show-toplevel').trim()); } catch {}
+  return { given, top, ok: top !== null && samePath(top, given) };
+}
 const ENTRY = /^(claude|codex|gemini|agy|ollama|local):[\w.:-]+$/;
 
 export function reviewerAgentPath(main, p, checkReal = false) {

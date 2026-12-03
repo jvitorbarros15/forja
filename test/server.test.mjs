@@ -1,4 +1,5 @@
 // The dashboard server on ephemeral ports, with gh and triage injected; nothing touches the network.
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import http from 'node:http';
@@ -449,4 +450,13 @@ test('commands.json and /api/commands prune old and excess finished commands whi
     assert.equal(disk.some(c => c.id === 'stale' || c.id === 'd0'), false);
     assert.ok(disk.some(c => c.id === 'p0') && disk.some(c => c.id === 'r0'));
   });
+});
+
+test('the server entry refuses a folder that is not the top of a git repository', () => {
+  const { project } = mkEnv(), sub = `${project}/packages/app`;
+  mkdirSync(sub, { recursive: true });
+  const r = spawnSync(process.execPath, [`${REPO}/engine/server.mjs`, '--project', sub], { encoding: 'utf8', windowsHide: true, timeout: 20e3 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not inside a git repository/);
+  assert.equal(existsSync(`${sub}-forja-wt`), false);
 });

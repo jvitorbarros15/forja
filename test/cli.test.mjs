@@ -1,12 +1,12 @@
 // The forja CLI: gh is injected and PATH is stubbed with fake binaries; start/stop run a real server and a stand-in runner.
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, resolve } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../engine/cli.mjs';
-import { canon, loadProjectConfig } from '../engine/config.mjs';
+import { canon, loadProjectConfig, stateDirOf } from '../engine/config.mjs';
 import { alive, killTree, spawnDetached } from '../engine/platform.mjs';
 import { readJson } from '../engine/state.mjs';
 
@@ -38,6 +38,7 @@ function mkProject(config = CONFIG) {
   const root = tmp(), project = `${root}/proj`;
   if (config) put(`${project}/.forja/config.json`, config);
   else mkdirSync(project, { recursive: true });
+  g(project, 'init', '-q', '-b', 'main');
   return { root, project };
 }
 
@@ -111,11 +112,46 @@ test('init reads an answers file and creates the labels', async () => {
   assert.ok(H.ghCalls.every(a => a[0] === 'label' && a[1] === 'create' && a.includes('--force') && a.includes('o/r')));
 });
 
-test('init refuses a local config outside a git repository', async () => {
-  const { project } = mkProject(null), H = harness();
-  assert.equal(await run(['init', '--project', project, '--answers', JSON.stringify({ repo: 'o/r', approvers: ['Owner'] }), '--no-gh'], H.o), 1);
-  assert.match(H.text(), /not a git repository/);
+test('every command refuses a folder outside a git repository', async () => {
+  const project = `${tmp()}/plain`, H = harness();
+  mkdirSync(project);
+  for (const cmd of ['init', 'start', 'stop', 'status', 'detect', 'doctor']) {
+    assert.equal(await run([cmd, '--project', project, '--answers', JSON.stringify({ repo: 'o/r', approvers: ['Owner'] }), '--no-gh'], H.o), 1, cmd);
+  }
+  assert.match(H.text(), /not inside a git repository/);
   assert.equal(existsSync(`${project}/.forja`), false);
+});
+
+test('a subfolder of the repo is refused and creates nothing, while status and stop use the top folder', async () => {
+  const { project } = mkProject(null), sub = `${project}/packages/app`;
+  mkdirSync(sub, { recursive: true });
+  put(`${project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local' });
+  for (const cmd of ['init', 'start', 'doctor', 'detect']) {
+    const H = harness();
+    assert.equal(await run([cmd, '--project', sub, '--answers', '{}', '--no-gh'], H.o), 1, cmd);
+    assert.match(H.text(), /not the top folder of its git repository/, cmd);
+    assert.ok(H.text().includes(canon(project)), cmd);
+  }
+  assert.equal(existsSync(`${project}/packages/app-forja-wt`), false);
+  put(`${stateDirOf(canon(project))}/board.json`, { jobs: [{ issue: '7', stage: 'needs-you', title: 'Held' }] });
+  const S = harness();
+  assert.equal(await run(['status', '--project', sub], S.o), 0);
+  assert.match(S.text(), /Needs you: #7/);
+  assert.equal(await run(['stop', '--project', sub], harness().o), 0);
+  assert.equal(existsSync(`${project}/packages/app-forja-wt`), false);
+});
+
+test('a symlinked spelling of the project folder reads the same state as the real one', async () => {
+  const { root, project } = mkProject(null), alias = `${root}/alias`;
+  symlinkSync(project, alias, 'junction');
+  put(`${project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local' });
+  put(`${stateDirOf(canon(project))}/board.json`, { jobs: [{ issue: '9', stage: 'needs-you', title: 'Held' }] });
+  for (const spelling of [project, alias]) {
+    const H = harness();
+    assert.equal(await run(['status', '--project', spelling], H.o), 0);
+    assert.match(H.text(), /Needs you: #9/, spelling);
+  }
+  assert.equal(existsSync(`${root}/alias-forja-wt`), false);
 });
 
 test('init rejects invalid answers without writing', async () => {
