@@ -183,5 +183,5 @@ A diff that touches `ui.paths` counts as a UI change. Forja starts `ui.serve` it
 ## Workflow after a change
 
 1. Edit the config or an override file: in `.git/forja/` for a local config, in the repo's `.forja/` for a repo config.
-2. A local config is never committed; a change to it while Forja runs halts the runner until `/forja:start`. With a repo config, commit it and merge it to main yourself: the runner reads it only from `forja-main`, so until then it has no effect. Claude commits and pushes only when `/forja:setup` is told to put the config on GitHub, and never otherwise.
+2. A local config is never committed. Any change to the config or its overrides while Forja runs, local or merged, halts the runner until `/forja:start`. With a repo config, commit it and merge it to main yourself: the runner reads it only from `forja-main`, so until then it has no effect. Claude commits and pushes only when `/forja:setup` is told to put the config on GitHub, and never otherwise.
 3. Run `/forja:doctor`.

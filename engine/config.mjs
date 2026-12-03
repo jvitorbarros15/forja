@@ -296,17 +296,17 @@ export function migrateState(projectDir) {
   return [old, dir];
 }
 
-// SHA-256 over the local config and every override file the engine reads (agents/, prompts/, reviewer agent files), or null for a
-// repo config. Check commands run as the user and can write these files, so the runner compares it between cycles.
-export function localFingerprint(cfg) {
-  if (cfg.configSource !== 'local') return null;
+// SHA-256 over where the config comes from (its source and file) and every file the engine reads for it: the config and the
+// overrides (agents/, prompts/, reviewer agent files), for a local and a repo config alike. Check commands run as the user and can
+// write these files, and a switch of source is a change too, so the runner compares it between cycles.
+export function configFingerprint(cfg) {
   const files = new Set([cfg.paths.config]);
   for (const d of ['agents', 'prompts']) {
     const dir = `${cfg.paths.overrides}/${d}`;
     try { for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) if (!e.isDirectory()) files.add(fwd(path.join(e.parentPath ?? e.path, e.name))); } catch {}
   }
   for (const r of Object.values(cfg.reviewers ?? {})) { const p = reviewerAgentPath(cfg.paths.configRoot, r?.agent); if (p) files.add(p); }
-  const h = createHash('sha256');
+  const h = createHash('sha256').update(`${cfg.configSource}\0${cfg.paths.config}\0`);
   for (const f of [...files].sort()) {
     let body; try { body = fs.readFileSync(f); } catch { body = 'missing'; }
     h.update(`${f}\0`).update(createHash('sha256').update(body).digest()).update('\0');

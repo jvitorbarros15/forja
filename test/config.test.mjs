@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DEFAULTS, loadConfig, loadProjectConfig, localDirOf, localFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { DEFAULTS, loadConfig, loadProjectConfig, localDirOf, configFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
@@ -423,10 +423,11 @@ test('a merged config cannot switch the runner to local', () => {
   } finally { cleanup(proj, wt); }
 });
 
-test('localFingerprint covers the local config and every override file, and is null for a repo config', () => {
+test('configFingerprint covers the config, every override file, and where the config comes from, for both sources', () => {
   const proj = gitProject({ ...base, configSource: 'local', reviewers: { x: { agent: 'custom/x.md' } } }), local = `${proj}/.git/forja`;
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
-    const hash = () => localFingerprint(loadProjectConfig(proj));
+    const hash = () => configFingerprint(loadProjectConfig(proj));
     const first = hash();
     assert.match(first, /^[0-9a-f]{64}$/);
     assert.equal(hash(), first);
@@ -440,7 +441,16 @@ test('localFingerprint covers the local config and every override file, and is n
     fs.rmSync(path.join(local, 'prompts'), { recursive: true });
     const before = hash();
     fs.writeFileSync(path.join(local, 'config.json'), JSON.stringify({ ...base, configSource: 'local', language: 'pt-BR' }));
-    assert.notEqual(localFingerprint(loadProjectConfig(proj)), before);
-    assert.equal(localFingerprint(loadConfig(project(base))), null);
-  } finally { cleanup(proj); }
+    const localHash = hash();
+    assert.notEqual(localHash, before);
+    project({ ...base, configSource: 'local', language: 'pt-BR' }, main);
+    const repoHash = hash();
+    assert.notEqual(repoHash, localHash);
+    fs.mkdirSync(`${main}/.forja/agents`, { recursive: true });
+    fs.writeFileSync(`${main}/.forja/agents/builder.md`, 'x');
+    assert.notEqual(hash(), repoHash);
+    const same = { ...loadProjectConfig(proj) };
+    assert.notEqual(configFingerprint({ ...same, configSource: 'local' }), configFingerprint(same));
+    assert.notEqual(configFingerprint({ ...same, paths: { ...same.paths, config: `${proj}/.forja/config.json` } }), configFingerprint(same));
+  } finally { cleanup(proj, wt); }
 });

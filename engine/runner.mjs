@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, loadProjectConfig, localFingerprint, mainDirOf, stateDirOf } from './config.mjs';
+import { ConfigError, configFingerprint, loadProjectConfig, mainDirOf, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { logCall } from './models.mjs';
 import { IS_WIN, alive, exe, gone, killTree, notify as platformNotify, spawnDetached } from './platform.mjs';
@@ -404,9 +404,9 @@ export async function runCycle(project, o) {
     try { cleanMain(mainDirOf(project), stateDirOf(project)); } catch {}
     const cfg = loadProjectConfig(project);
     if (cfg.paths.main !== mainDirOf(project)) try { cleanMain(cfg.paths.main, cfg.paths.state); } catch {}
-    if (localChanged(cfg, o.guard)) {
+    if (configChanged(cfg, o.guard)) {
       halted = true;
-      error = localMsg(cfg.language);
+      error = configMsg(cfg.language);
       log('cycle halted:', error);
     } else t = await cycle(makeCtx(cfg, o));
   } catch (e) {
@@ -417,15 +417,15 @@ export async function runCycle(project, o) {
   return { error, t };
 }
 
-// A local config and its overrides are files in the project folder that check commands, which run as the user, could rewrite.
-// The first cycle fingerprints them; when they change later the runner stops advancing work until /forja:start is run again.
-const localMsg = lang => t(lang, 'runner.localChanged');
+// The config and its overrides are files check commands, which run as the user, could rewrite, and the config could switch between
+// local and repo. The first cycle fingerprints them; when anything changes later the runner stops advancing work until /forja:start.
+const configMsg = lang => t(lang, 'runner.configChanged');
 
-export function localChanged(cfg, guard) {
+export function configChanged(cfg, guard) {
   if (!guard) return false;
-  const now = localFingerprint(cfg);
+  const now = configFingerprint(cfg);
   if (guard.hash === undefined) guard.hash = now;
-  else if (now !== null && now !== guard.hash) guard.tripped = true;
+  else if (now !== guard.hash) guard.tripped = true;
   return !!guard.tripped;
 }
 

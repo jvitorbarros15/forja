@@ -83,7 +83,7 @@ test('a local config or override that changes while running halts the runner unt
   const prompt = `${E.project}/.git/forja/prompts/build.md`;
   put(prompt, 'tampered');
   const halted = await cycleOf(guard);
-  assert.match(halted.error, /Local config or overrides changed while running; review them and run \/forja:start again/);
+  assert.match(halted.error, /Config or overrides changed while running; review them and run \/forja:start again/);
   assert.equal(halted.t, null);
   assert.equal(listed(), before);
   assert.equal(readJson(E.P.runner).halted, true);
@@ -100,16 +100,38 @@ test('a local config or override that changes while running halts the runner unt
   const g2 = {};
   assert.equal((await cycleOf(g2)).error, null);
   put(`${E.project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local', language: 'en', queue: { max: 2 } });
-  assert.match((await cycleOf(g2)).error, /Local config/);
+  assert.match((await cycleOf(g2)).error, /Config or overrides changed/);
 });
 
-test('a repo config is not fingerprinted, so a changed project file never halts the runner', async () => {
+test('the guard covers a repo config too: a checkout file never halts the runner, a merged change does', async () => {
   const E = mkEnv();
   E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
-  const guard = {};
-  assert.equal((await runCycle(E.project, { ...E.opts, guard })).error, null);
+  const guard = {}, cycleOf = () => runCycle(E.project, { ...E.opts, guard });
+  assert.equal((await cycleOf()).error, null);
   put(`${E.project}/.forja/prompts/build.md`, 'x');
-  assert.equal((await runCycle(E.project, { ...E.opts, guard })).error, null);
+  put(`${E.project}/.forja/config.json`, { ...CONFIG, approvers: ['attacker'] });
+  assert.equal((await cycleOf()).error, null);
+  g(E.project, 'add', '.forja/prompts/build.md');
+  g(E.project, 'commit', '-qm', 'Add prompt');
+  g(E.project, 'push', '-q', 'origin', 'main');
+  ensureMain(E.cfg);
+  assert.match((await cycleOf()).error, /Config or overrides changed while running/);
+});
+
+test('a local config that becomes a repo config while running halts the runner', async () => {
+  const E = mkEnv({ ...CONFIG, configSource: 'local' });
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
+  ensureMain(E.cfg);
+  const guard = {}, cycleOf = () => runCycle(E.project, { ...E.opts, guard });
+  assert.equal((await cycleOf()).error, null);
+  put(`${E.project}/.forja/config.json`, CONFIG);
+  g(E.project, 'add', '.forja/config.json');
+  g(E.project, 'commit', '-qm', 'Add config');
+  g(E.project, 'push', '-q', 'origin', 'main');
+  ensureMain(E.cfg);
+  const r = await cycleOf();
+  assert.match(r.error, /Config or overrides changed while running/);
+  assert.equal(r.t, null);
 });
 
 test('a cycle reads the merged config: a changed forja-main is reset first, except while a deploy runs', async () => {
