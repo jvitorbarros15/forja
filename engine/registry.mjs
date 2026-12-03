@@ -40,7 +40,7 @@ const section = (text, title) => {
 const setChecks = (cfg, names) => names.filter((n) => cfg.checks[n]).map((n) => [n, cfg.checks[n]]);
 
 export function roles(cfg) {
-  const { overrides: main, plugin } = cfg.paths;
+  const { overrides, configRoot, plugin } = cfg.paths;
   const deny = [...DENY, ...cfg.privacy.denyRead.map((g) => `Read(${g})`)];
   const readOnlyDeny = [...deny, 'Edit(./**)', 'Write(./**)'];
   const builderDeny = [...deny, ...[...PROTECTED, '.git', '.git/**'].flatMap((p) => [`Edit(./${p})`, `Write(./${p})`])];
@@ -57,11 +57,11 @@ export function roles(cfg) {
     };
   };
   for (const [name, def] of Object.entries(BUILTIN)) {
-    const override = `${main}/.forja/agents/${name}.md`;
+    const override = `${overrides}/agents/${name}.md`;
     add(name, def, fs.existsSync(override) ? override : `${plugin}/agents/${name}.md`);
   }
   for (const [kind, r] of Object.entries(cfg.reviewers ?? {})) {
-    const name = `review-${kind}`, template = reviewerAgentPath(main, r?.agent, true);
+    const name = `review-${kind}`, template = reviewerAgentPath(configRoot, r?.agent, true);
     if (!template) throw new Error(`reviewers.${kind}.agent must be a relative path inside the repository`);
     add(name, { slot: kind, out: reviewOut(kind), start: MARKED }, template, r.allow ?? []);
     out[name].skills = [...new Set([...out[name].skills, ...(r.skills ?? [])])];

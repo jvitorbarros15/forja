@@ -7,11 +7,11 @@ description: How to use and customize Forja, the issue-to-PR software factory. U
 
 Forja turns a labeled GitHub issue into a spec, a build in its own worktree, reviews by a different model than the builder, an owner approval, a PR and a merge. The owner works from a local dashboard and PR comments (`/approve`, `/redo`). On the dashboard, Stop and remove stops an open job, closes its PR, strips the `forja` and `forja:*` labels and keeps the issue open; labeling it again starts a fresh job.
 
-The engine never touches the user's working copy. It works in `<worktreeRoot>/forja-main` and `<worktreeRoot>/forja-<issue>`. The config has two sources, set by `configSource`. `"local"` (the default `/forja:setup` writes) reads `<project>/.forja/config.json` and the agent and prompt overrides under `<project>/.forja/` in place; nothing is committed and `/.forja/` is in the repo's `.git/info/exclude`. `"repo"` loads config and overrides from `forja-main`, so only merged changes apply; once `forja-main` exists, a missing `.forja/config.json` there is an error ("commit it and merge it to the default branch"), and only `/forja:setup`, `/forja:doctor`, `/forja:status` and `/forja:stop` read the checkout's file. A config file without `configSource` that exists only in `forja-main` is a repo config. Edit `.forja/config.json`, and for a repo config merge it to main; then run `/forja:doctor`, which prints the active source.
+The engine never touches the user's working copy. It works in `<worktreeRoot>/forja-main` and `<worktreeRoot>/forja-<issue>`. The config has two sources, set by `configSource`. `"local"` (the default `/forja:setup` writes) lives in the repo's git folder: `.git/forja/config.json`, with agent and prompt overrides in `.git/forja/agents/` and `.git/forja/prompts/`; a checkout, merge or pull never writes there, and nothing is committed. `"repo"` loads config and overrides from `forja-main`, so only merged changes apply; a missing `.forja/config.json` there is an error ("commit it and merge it to the default branch"). The checkout's `.forja/config.json` is never the config: only `/forja:doctor` reads it, before the first `/forja:start` has created `forja-main`, and runs nothing from it. A config file without `configSource` that exists only in `forja-main` is a repo config. Forja's state (board, jobs, logs) is in `<parent>/<project>-forja-wt/forja-state`. Edit the local config, or for a repo config `.forja/config.json` merged to main; then run `/forja:doctor`, which prints the active source and file.
 
 ## Config file
 
-`<repo>/.forja/config.json`. Required keys are `repo` and a non-empty `approvers` list. `configSource` is `"local"` or `"repo"` (default `"repo"` when the key is absent; setup writes `"local"` unless the user chooses GitHub). Every other key is optional. Missing keys come from the defaults in `engine/config.mjs`. Only the keys you change need to appear. Objects merge key by key, but arrays (`tiers`, `paths`, chains, `approvers`) replace the default completely, so copy the whole array when you change one.
+A local config is `<repo>/.git/forja/config.json`; a repo config is `<repo>/.forja/config.json`, read once merged to the default branch. Required keys are `repo` and a non-empty `approvers` list. `configSource` is `"local"` or `"repo"` (default `"repo"` when the key is absent; setup writes `"local"` unless the user chooses GitHub). Every other key is optional. Missing keys come from the defaults in `engine/config.mjs`. Only the keys you change need to appear. Objects merge key by key, but arrays (`tiers`, `paths`, chains, `approvers`) replace the default completely, so copy the whole array when you change one.
 
 ## Tiers
 
@@ -104,10 +104,10 @@ Add a review kind with its own agent, skills and allowed commands. Then name it 
 
 ## Agent and prompt overrides
 
-Override a plugin agent with a file in `.forja/`. With a local config Forja reads it from the project folder; with a repo config only after it is merged to main.
+Override a plugin agent with a file. With a local config Forja reads it from `.git/forja/agents/` and `.git/forja/prompts/`, and a custom reviewer's `agent` path is relative to `.git/forja/` (for example `agents/review-data.md`). With a repo config it reads `.forja/agents/` and `.forja/prompts/` from `forja-main`, only after they are merged to main, and `agent` paths are relative to the repo.
 
-- `<repo>/.forja/agents/<role>.md` replaces the agent template for one role: `spec`, `builder`, `approver`, `advisor`, `review-code`, `review-ui`, `review-ponytail`, `review-security`, or a custom reviewer's agent file.
-- `<repo>/.forja/prompts/<code|ui|build|goldfish>.md` replaces the prompt that external vendors receive for that step.
+- `agents/<role>.md` replaces the agent template for one role: `spec`, `builder`, `approver`, `advisor`, `review-code`, `review-ui`, `review-ponytail`, `review-security`, or a custom reviewer's agent file.
+- `prompts/<code|ui|build|goldfish>.md` replaces the prompt that external vendors receive for that step.
 
 Copy the plugin's template as a starting point, then change only what the project needs.
 
@@ -182,6 +182,6 @@ A diff that touches `ui.paths` counts as a UI change. Forja starts `ui.serve` it
 
 ## Workflow after a change
 
-1. Edit `.forja/config.json` or an override file in the repo.
-2. With a local config the change applies at once and is never committed. With a repo config, commit it and merge it to main yourself: the runner reads it only from `forja-main`, so until then it has no effect. Claude commits and pushes only when `/forja:setup` is told to put the config on GitHub, and never otherwise.
+1. Edit the config or an override file: in `.git/forja/` for a local config, in the repo's `.forja/` for a repo config.
+2. A local config is never committed; a change to it while Forja runs halts the runner until `/forja:start`. With a repo config, commit it and merge it to main yourself: the runner reads it only from `forja-main`, so until then it has no effect. Claude commits and pushes only when `/forja:setup` is told to put the config on GitHub, and never otherwise.
 3. Run `/forja:doctor`.

@@ -33,7 +33,7 @@ const KINDS = new URL('../prompts/', import.meta.url);
 
 export function prompt(cfg, kind, vars = {}) {
   if (!/^[\w-]+$/.test(kind)) throw new Error(`bad prompt kind ${kind}`);
-  const override = `${cfg.paths.overrides}/.forja/prompts/${kind}.md`;
+  const override = `${cfg.paths.overrides}/prompts/${kind}.md`;
   const file = fs.existsSync(override) ? override : new URL(`${kind}.md`, KINDS);
   const { denyRead, promptRules } = cfg.privacy;
   const checks = ['typecheck', 'test'].filter((n) => cfg.checks[n]).map((n) => `- ${n}: ${cfg.checks[n]}`).join('\n') || '- none';

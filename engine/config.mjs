@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { languages, t } from './i18n.mjs';
+import { git } from './state.mjs';
 
 export const PROTECTED = ['.forja/**', '.github/workflows/**', '.claude/**'];
 
@@ -172,9 +173,9 @@ const worktreeRootOf = (project, configured) => (configured
   ? fwd(path.resolve(project, configured))
   : `${fwd(path.dirname(project))}/${path.basename(project)}-forja-wt`);
 
-export function loadConfig(projectDir, { mainDir, pluginRoot, worktreeRoot: pinnedRoot } = {}) {
+export function loadConfig(projectDir, { mainDir, localDir, pluginRoot, worktreeRoot: pinnedRoot } = {}) {
   const project = fwd(path.resolve(projectDir));
-  const file = path.join(mainDir ?? projectDir, '.forja', 'config.json');
+  const file = localDir ? `${localDir}/config.json` : path.join(mainDir ?? projectDir, '.forja', 'config.json');
   let user = {};
   if (fs.existsSync(file)) {
     try { user = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new ConfigError([`${fwd(file)} is not valid JSON`]); }
@@ -185,58 +186,115 @@ export function loadConfig(projectDir, { mainDir, pluginRoot, worktreeRoot: pinn
   const errors = validateConfig(cfg);
   if (errors.length) throw new ConfigError(errors);
   if (mainDir) cfg.configSource = 'repo';
+  if (localDir) cfg.configSource = 'local';
   const worktreeRoot = pinnedRoot ?? worktreeRootOf(project, cfg.worktreeRoot), main = `${worktreeRoot}/forja-main`;
+  // configRoot is what reviewers.*.agent is relative to; overrides holds agents/ and prompts/.
   cfg.paths = {
     project,
     main,
-    overrides: cfg.configSource === 'local' ? project : main,
+    config: fwd(file),
+    configRoot: localDir ?? main,
+    overrides: localDir ?? `${main}/.forja`,
     worktreeRoot,
-    state: `${project}/.forja/state`,
+    state: stateDirOf(project),
     plugin: fwd(path.resolve(pluginRoot ?? fileURLToPath(new URL('..', import.meta.url)))),
   };
   return cfg;
 }
 
-// The merged config wins: if forja-main has .forja/config.json, that is the config (a repo config), and a project-folder file
-// is ignored, whatever it says. Only when forja-main has none does a project file with configSource "local" count: it is read
-// in place and never committed. Otherwise the checkout's own file counts only before forja-main exists (setup, the first
-// start) and where `fallback` is set (doctor, status, stop), which must work before the merge.
-// Where forja-main lives is derived from the project path alone, never from a config file: a checked-out branch carries its own
-// .forja/config.json and must not be able to point the merged-config lookup somewhere else. A project-folder "worktreeRoot"
-// therefore only applies to a local config, and a merged config's is ignored.
+// The merged config wins: if forja-main has .forja/config.json, that is the config (a repo config). Otherwise the local config
+// counts: it lives in the repo's git folder (<git common dir>/forja/config.json, with agents/ and prompts/ beside it), which a
+// checkout, merge or pull never writes, so no branch can replace it. A .forja/config.json in the checkout is never read as the
+// config: a repo config is read only once merged, from forja-main.
+// Where forja-main lives is derived from the project path alone, never from a config file.
 export const mainDirOf = (projectDir) => `${worktreeRootOf(fwd(path.resolve(projectDir)))}/forja-main`;
-
-const mergedFile = (projectDir) => `${mainDirOf(projectDir)}/.forja/config.json`;
-
-// True when a project-folder file asks for a local config but a merged one in forja-main takes precedence.
-export function localIgnored(projectDir) {
-  if (!fs.existsSync(mergedFile(projectDir))) return false;
-  try { return JSON.parse(fs.readFileSync(path.join(projectDir, '.forja', 'config.json'), 'utf8')).configSource === 'local'; } catch { return false; }
+export const stateDirOf = (projectDir) => `${worktreeRootOf(fwd(path.resolve(projectDir)))}/forja-state`;
+export function localDirOf(projectDir) {
+  try { return `${fwd(git(projectDir, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim())}/forja`; } catch { return null; }
 }
 
-export function loadProjectConfig(projectDir, { fallback = false, ...opts } = {}) {
+const mergedFile = (projectDir) => `${mainDirOf(projectDir)}/.forja/config.json`;
+const localFile = (projectDir) => (d => (d ? `${d}/config.json` : null))(localDirOf(projectDir));
+
+// True when a local config exists but a merged one in forja-main takes precedence.
+export function localIgnored(projectDir) {
+  const local = localFile(projectDir);
+  return !!local && fs.existsSync(mergedFile(projectDir)) && fs.existsSync(local);
+}
+
+// A failed load of a repo config. `noMain` marks the one case /forja:start may fix by creating forja-main.
+function repoError(projectDir) {
+  const dir = mainDirOf(projectDir), e = new ConfigError([t('en', 'config.notMerged', { dir })]);
+  e.noMain = !fs.existsSync(dir);
+  return e;
+}
+
+export function loadProjectConfig(projectDir, opts = {}) {
   const mainDir = mainDirOf(projectDir);
   if (fs.existsSync(mergedFile(projectDir))) return loadConfig(projectDir, { ...opts, mainDir, worktreeRoot: path.posix.dirname(mainDir) });
-  const file = path.join(projectDir, '.forja', 'config.json');
-  let local = false;
-  if (fs.existsSync(file)) {
-    let own; try { own = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new ConfigError([`${fwd(file)} is not valid JSON`]); }
-    local = own?.configSource === 'local';
+  const local = localDirOf(projectDir);
+  if (local && fs.existsSync(`${local}/config.json`)) return loadConfig(projectDir, { ...opts, localDir: local });
+  throw repoError(projectDir);
+}
+
+// Setup is done when a local config, a merged config or a checkout config waiting to be merged exists.
+export const isSetUp = (projectDir) => [localFile(projectDir), mergedFile(projectDir), `${fwd(path.resolve(projectDir))}/.forja/config.json`].some((f) => f && fs.existsSync(f));
+
+const tracked = (projectDir, rel) => { try { return !!git(projectDir, 'ls-files', '--', rel).trim(); } catch { return true; } };
+const moveSync = (from, to) => {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  try { fs.renameSync(from, to); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); }
+};
+
+// Before 0.1.11 a local config was <project>/.forja/config.json, with overrides in .forja/agents and .forja/prompts: a checkout of a
+// branch that tracks those paths replaced them. Moved once into the git folder; a tracked file is never taken as a local config.
+// Returns what was moved, as [from, to] pairs.
+export function migrateLocal(projectDir) {
+  const project = fwd(path.resolve(projectDir)), dir = localDirOf(project), old = `${project}/.forja`;
+  if (!dir || fs.existsSync(`${dir}/config.json`) || !fs.existsSync(`${old}/config.json`) || tracked(project, '.forja/config.json')) return [];
+  let cfg; try { cfg = JSON.parse(fs.readFileSync(`${old}/config.json`, 'utf8')); } catch { return []; }
+  if (!isObj(cfg) || cfg.configSource !== 'local') return [];
+  const moved = [];
+  for (const d of ['agents', 'prompts']) {
+    if (!fs.existsSync(`${old}/${d}`) || tracked(project, `.forja/${d}`)) continue;
+    moveSync(`${old}/${d}`, `${dir}/${d}`);
+    moved.push([`${old}/${d}`, `${dir}/${d}`]);
   }
-  if (!local && !fallback && fs.existsSync(mainDir)) throw new ConfigError([t('en', 'config.notMerged', { dir: mainDir })]);
-  return loadConfig(projectDir, opts);
+  for (const r of Object.values(isObj(cfg.reviewers) ? cfg.reviewers : {})) {
+    if (!isObj(r) || typeof r.agent !== 'string') continue;
+    const rel = r.agent.replaceAll('\\', '/');
+    if (/^\.forja\/(agents|prompts)\//.test(rel)) { r.agent = rel.slice('.forja/'.length); continue; }
+    const from = reviewerAgentPath(project, rel), to = reviewerAgentPath(dir, rel);
+    if (from && to && fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); moved.push([from, to]); }
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(`${dir}/config.json`, `${JSON.stringify(cfg, null, 2)}\n`);
+  fs.rmSync(`${old}/config.json`);
+  moved.unshift([`${old}/config.json`, `${dir}/config.json`]);
+  return moved;
+}
+
+// Before 0.1.11 the state folder was <project>/.forja/state; a checkout of a branch that tracks files there replaced them.
+export function migrateState(projectDir) {
+  const old = `${fwd(path.resolve(projectDir))}/.forja/state`, dir = stateDirOf(projectDir);
+  if (!fs.existsSync(old) || fs.existsSync(dir)) return null;
+  for (let i = 0; ; i++) {
+    // Windows refuses the rename for a moment after the processes that held files there were stopped.
+    try { moveSync(old, dir); break; } catch (e) { if (i > 40) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
+  }
+  return [old, dir];
 }
 
 // SHA-256 over the local config and every override file the engine reads (agents/, prompts/, reviewer agent files), or null for a
 // repo config. Check commands run as the user and can write these files, so the runner compares it between cycles.
 export function localFingerprint(cfg) {
   if (cfg.configSource !== 'local') return null;
-  const root = cfg.paths.overrides, files = new Set([`${cfg.paths.project}/.forja/config.json`]);
+  const files = new Set([cfg.paths.config]);
   for (const d of ['agents', 'prompts']) {
-    const dir = `${root}/.forja/${d}`;
+    const dir = `${cfg.paths.overrides}/${d}`;
     try { for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) if (!e.isDirectory()) files.add(fwd(path.join(e.parentPath ?? e.path, e.name))); } catch {}
   }
-  for (const r of Object.values(cfg.reviewers ?? {})) { const p = reviewerAgentPath(root, r?.agent); if (p) files.add(p); }
+  for (const r of Object.values(cfg.reviewers ?? {})) { const p = reviewerAgentPath(cfg.paths.configRoot, r?.agent); if (p) files.add(p); }
   const h = createHash('sha256');
   for (const f of [...files].sort()) {
     let body; try { body = fs.readFileSync(f); } catch { body = 'missing'; }

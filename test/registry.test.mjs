@@ -14,7 +14,7 @@ function mkCfg(over = {}) {
   const cfg = structuredClone(DEFAULTS);
   Object.assign(cfg, over);
   cfg.language = 'en';
-  cfg.paths = { project: `${root}/p`, main: `${root}/main`, overrides: `${root}/main`, worktreeRoot: root, state: `${root}/p/.forja/state`, plugin: `${root}/plugin` };
+  cfg.paths = { project: `${root}/p`, main: `${root}/main`, configRoot: `${root}/main`, overrides: `${root}/main/.forja`, worktreeRoot: root, state: `${root}/p-forja-wt/forja-state`, plugin: `${root}/plugin` };
   return cfg;
 }
 const realPlugin = (cfg) => { cfg.paths.plugin = path.resolve(import.meta.dirname, '..').replace(/\\/g, '/'); return cfg; };

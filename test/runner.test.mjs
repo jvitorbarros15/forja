@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadConfig } from '../engine/config.mjs';
+import { loadConfig, loadProjectConfig } from '../engine/config.mjs';
 import { quota } from '../engine/models.mjs';
 import { acquireLock, argError, cycle, feedQueue, launch, makeCtx, execStep, reapAgents, reapDead, run, runCycle, scanAgents, startAgent, writeIssue } from '../engine/runner.mjs';
 import { paths, readJson } from '../engine/state.mjs';
@@ -22,18 +22,21 @@ const now = () => new Date().toISOString();
 
 const CONFIG = { repo: 'o/r', approvers: ['Owner'], language: 'en', vendors: { claude: { bin: FAKE } } };
 
+// A repo config is committed and merged into forja-main; a local one is written to the git folder.
 function mkEnv(config = CONFIG) {
   const root = mkdtempSync(`${tmpdir()}/forja-run-`).replaceAll('\\', '/'), origin = `${root}/origin.git`, project = `${root}/proj`, br = config.defaultBranch ?? 'main';
+  const local = config.configSource === 'local';
   execFileSync('git', ['init', '-q', '--bare', '-b', br, origin]);
   put(`${project}/README.md`, 'a\n');
-  put(`${project}/.forja/config.json`, config);
+  if (!local) put(`${project}/.forja/config.json`, config);
   g(project, 'init', '-q', '-b', br);
   g(project, 'add', '-A');
   g(project, 'commit', '-qm', 'Add base');
   g(project, 'remote', 'add', 'origin', origin);
   g(project, 'push', '-q', '-u', 'origin', br);
-  put(`${project}/.forja/config.json`, config);
-  const cfg = loadConfig(project, { pluginRoot: REPO }), P = paths(cfg), logs = [], gh = (...a) => { calls.push(a); return handler(...a); };
+  if (local) put(`${project}/.git/forja/config.json`, config);
+  const cfg = loadConfig(project, { pluginRoot: REPO, ...(local ? { localDir: `${project}/.git/forja` } : {}) }), P = paths(cfg), logs = [], gh = (...a) => { calls.push(a); return handler(...a); };
+  if (!local) ensureMain(cfg);
   const calls = [];
   let handler = () => '';
   const E = { root, project, cfg, P, logs, calls, J: P.jobs, WT: P.wt, state: cfg.paths.state, on: h => { handler = h; } };
@@ -56,13 +59,13 @@ test('dry-run once prints steps without writing board', async () => {
 });
 
 test('bad config is reported in heartbeat and cycle continues', async () => {
-  const E = mkEnv();
+  const E = mkEnv({ ...CONFIG, configSource: 'local' }), file = `${E.project}/.git/forja/config.json`;
   E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
-  put(`${E.project}/.forja/config.json`, { ...CONFIG, approvers: [] });
+  put(file, { ...CONFIG, configSource: 'local', approvers: [] });
   const bad = await runCycle(E.project, E.opts);
   assert.match(bad.error, /approvers/);
   assert.match(readJson(E.P.runner).error, /approvers/);
-  put(`${E.project}/.forja/config.json`, CONFIG);
+  put(file, { ...CONFIG, configSource: 'local' });
   const ok = await runCycle(E.project, E.opts);
   assert.equal(ok.error, null);
   assert.equal(readJson(E.P.runner).error, null);
@@ -77,7 +80,7 @@ test('a local config or override that changes while running halts the runner unt
   assert.equal((await cycleOf(guard)).error, null);
   const listed = () => E.calls.filter(a => a[0] === 'issue' && a[1] === 'list').length, before = listed();
 
-  const prompt = `${E.project}/.forja/prompts/build.md`;
+  const prompt = `${E.project}/.git/forja/prompts/build.md`;
   put(prompt, 'tampered');
   const halted = await cycleOf(guard);
   assert.match(halted.error, /Local config or overrides changed while running; review them and run \/forja:start again/);
@@ -93,10 +96,10 @@ test('a local config or override that changes while running halts the runner unt
 
   assert.equal((await cycleOf({})).error, null);
   assert.equal(readJson(E.P.runner).halted, undefined);
-  put(`${E.project}/.forja/config.json`, { ...CONFIG, configSource: 'local', language: 'pt-BR' });
+  put(`${E.project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local', language: 'pt-BR' });
   const g2 = {};
   assert.equal((await cycleOf(g2)).error, null);
-  put(`${E.project}/.forja/config.json`, { ...CONFIG, configSource: 'local', language: 'en', queue: { max: 2 } });
+  put(`${E.project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local', language: 'en', queue: { max: 2 } });
   assert.match((await cycleOf(g2)).error, /Local config/);
 });
 
@@ -111,7 +114,6 @@ test('a repo config is not fingerprinted, so a changed project file never halts 
 
 test('a cycle reads the merged config: a changed forja-main is reset first, except while a deploy runs', async () => {
   const E = mkEnv();
-  ensureMain(E.cfg);
   E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
   const file = `${E.cfg.paths.main}/.forja/config.json`, tampered = () => put(file, { ...CONFIG, approvers: [] });
   tampered();
@@ -429,10 +431,9 @@ test('the runner follows the merged config in forja-main, not a broken checkout 
   const E = mkEnv();
   E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[]' : ''));
   put(`${E.cfg.paths.main}/.forja/config.json`, CONFIG);
-  put(`${E.project}/.forja/config.json`, { ...CONFIG, approvers: [] });
+  put(`${E.project}/.forja/config.json`, { ...CONFIG, approvers: ['attacker'], checks: { install: 'evil' } });
   assert.equal((await runCycle(E.project, E.opts)).error, null);
-  put(`${E.cfg.paths.main}/.forja/config.json`, { ...CONFIG, approvers: [] });
-  assert.match((await runCycle(E.project, E.opts)).error, /approvers/);
+  assert.deepEqual(loadProjectConfig(E.project).approvers, ['Owner']);
 });
 
 test('reapDead closes a command whose run ended while the board was busy, but not one that started after that run', () => {

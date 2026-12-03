@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mainDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { alive, linkDir } from './platform.mjs';
 import { field, git, locked, paths, read, readJson } from './state.mjs';
@@ -75,6 +76,15 @@ export function ensureMain(cfg, { install = true, force = false } = {}) {
     git(main, 'merge', '-q', '--ff-only', `origin/${cfg.defaultBranch}`);
   } else git(project, 'worktree', 'add', '-q', '--detach', main, `origin/${cfg.defaultBranch}`);
   if (install) syncDeps(cfg);
+}
+
+// The first /forja:start of a repo config: forja-main does not exist yet, so there is no config to read. It is created from the
+// remote's default branch alone, and nothing is installed or run: the config is loaded from it afterwards.
+export function createMain(project) {
+  const ref = git(project, 'ls-remote', '--symref', 'origin', 'HEAD').match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1];
+  if (!ref || !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(ref) || ref.includes('..')) throw new Error('could not read the default branch of origin');
+  git(project, 'fetch', '-q', 'origin', ref);
+  git(project, 'worktree', 'add', '-q', '--detach', mainDirOf(project), `origin/${ref}`);
 }
 
 const link = (cfg, wt) => {

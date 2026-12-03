@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, loadProjectConfig, localFingerprint, mainDirOf } from './config.mjs';
+import { ConfigError, loadProjectConfig, localFingerprint, mainDirOf, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { logCall } from './models.mjs';
 import { IS_WIN, alive, exe, gone, killTree, notify as platformNotify, spawnDetached } from './platform.mjs';
@@ -17,8 +17,6 @@ import { runAgent } from './vendors/claude.mjs';
 import { cleanMain, ensureMain } from './worktree.mjs';
 
 const MIN = 60e3, SELF = fileURLToPath(import.meta.url), DEPLOYS = ['deploy', 'deploy-test'];
-const fwd = p => p.replace(/\\/g, '/');
-const stateDir = project => `${fwd(resolve(project))}/.forja/state`;
 const first = e => String(e?.message ?? e).split('\n')[0].slice(0, 200);
 const stamp = (...a) => [new Date().toISOString().slice(11, 19), ...a].join(' ');
 const asJson = o => JSON.stringify(o);
@@ -403,8 +401,9 @@ export async function runCycle(project, o) {
   const log = o.log ?? ((...a) => console.log(stamp(...a)));
   try {
     // A deploy builds inside forja-main, so it is left alone while one runs.
-    try { cleanMain(mainDirOf(project), stateDir(project)); } catch {}
+    try { cleanMain(mainDirOf(project), stateDirOf(project)); } catch {}
     const cfg = loadProjectConfig(project);
+    if (cfg.paths.main !== mainDirOf(project)) try { cleanMain(cfg.paths.main, cfg.paths.state); } catch {}
     if (localChanged(cfg, o.guard)) {
       halted = true;
       error = localMsg(cfg.language);
@@ -414,7 +413,7 @@ export async function runCycle(project, o) {
     error = e instanceof ConfigError ? e.errors.join('; ').slice(0, 400) : first(e);
     log('cycle failed:', error);
   }
-  if (!o.dry) try { writeJson(`${stateDir(project)}/runner.json`, { pid: process.pid, at: new Date().toISOString(), every: o.every, error, ...(halted ? { halted } : {}), waiting: t?.waiting ?? [], quota: t?.quota ?? {} }); } catch {}
+  if (!o.dry) try { writeJson(`${stateDirOf(project)}/runner.json`, { pid: process.pid, at: new Date().toISOString(), every: o.every, error, ...(halted ? { halted } : {}), waiting: t?.waiting ?? [], quota: t?.quota ?? {} }); } catch {}
   return { error, t };
 }
 
@@ -435,7 +434,7 @@ export const argError = (every, only) => (!(every > 0 && Number.isFinite(every))
 export async function run(argv, o = {}) {
   const args = [...argv], flag = k => args.includes(k), val = (k, d) => (flag(k) ? args[args.indexOf(k) + 1] : d);
   const project = val('--project', process.cwd()), agent = val('--agent', null), dry = flag('--dry-run'), once = flag('--once') || dry;
-  const every = Number(val('--every', 15)), only = val('--issue', null), logFile = `${stateDir(project)}/logs/agents.log`;
+  const every = Number(val('--every', 15)), only = val('--issue', null), logFile = `${stateDirOf(project)}/logs/agents.log`;
   const badArg = argError(every, only);
   if (badArg) { (o.err ?? console.error)(badArg); return 1; }
   const base = { gh: o.gh, notify: o.notify, launch: o.launch, dry, once, only: only === null ? null : Number(only), every, mem: {}, pending: new Set(), guard: {} };
@@ -450,7 +449,7 @@ export async function run(argv, o = {}) {
   let release = () => {};
   if (!dry) {
     let lang = 'en'; try { lang = loadProjectConfig(project).language; } catch {}
-    try { release = acquireLock(`${stateDir(project)}/.runner.lock`, (k, v) => t(lang, k, v)); } catch (e) { err(e.message); return 1; }
+    try { release = acquireLock(`${stateDirOf(project)}/.runner.lock`, (k, v) => t(lang, k, v)); } catch (e) { err(e.message); return 1; }
   }
   const stop = () => process.exit(130);
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, stop);

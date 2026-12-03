@@ -626,6 +626,7 @@ test('a triage failure writes tier "?" and the spec tier stands; a good answer c
 
 test('the CLI logs calls, rejects unknown commands, wraps check and build in run files and workers, and refuses a deploy without a command', async () => {
   const E = mkEnv(FAKES), cli = (...a) => spawnSync(process.execPath, [CALL, '--project', E.project, ...a], { encoding: 'utf8', env: { ...process.env, FAKE_WRITE: 'src/c.js::export const c = 1;\n' } });
+  ensureMain(E.cfg);
   assert.equal(cli('log', 'codex', '7', 'build').status, 0);
   assert.deepEqual(JSON.parse(rd(E.P.quota)).calls.map(c => [c.p, c.issue, c.kind]), [['codex', 7, 'build']]);
   assert.equal(cli('frobnicate', '7').status, 2);

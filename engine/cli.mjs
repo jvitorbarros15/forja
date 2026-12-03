@@ -1,12 +1,12 @@
 // The forja command line, called by the slash commands.
 //   node cli.mjs detect|init|start|stop|status|doctor --project <dir>
 //   init takes --answers '<json>' or --answers-file <path>, and --no-gh to skip the labels.
-import { accessSync, appendFileSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ConfigError, DEFAULTS, loadConfig, loadProjectConfig, localIgnored, mainDirOf } from './config.mjs';
+import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { machineInfo, parseOllamaList, recommend, runCmd } from './machine.mjs';
 import { IS_WIN, alive, killOne, killTree } from './platform.mjs';
@@ -15,7 +15,7 @@ import { launch as realLaunch } from './runner.mjs';
 import { bin as claudeBinOf } from './vendors/claude.mjs';
 import { dashboardUrl } from './server.mjs';
 import { gh as realGh, git, read, readJson, writeJson } from './state.mjs';
-import { ensureMain } from './worktree.mjs';
+import { createMain, ensureMain } from './worktree.mjs';
 
 const ENGINE = path.dirname(fileURLToPath(import.meta.url)), SERVER = `${ENGINE}/server.mjs`, RUNNER = `${ENGINE}/runner.mjs`;
 const fwd = p => p.replace(/\\/g, '/');
@@ -56,7 +56,6 @@ const defaultBranchOf = (project, repo, tryGh) => {
   if (!BRANCH.test(b) && repo) b = tryGh('repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name').trim();
   return BRANCH.test(b) ? b : null;
 };
-const notSetUp = project => !existsSync(`${project}/.forja/config.json`) && !existsSync(`${mainDirOf(project)}/.forja/config.json`);
 const scopesOf = text => (text.match(/Token scopes:\s*(.+)/)?.[1] ?? '').split(',').map(s => s.replace(/['"\s]/g, '')).filter(s => s && s !== 'none');
 
 const execOf = (o, env) => o.exec ?? ((c, a) => runCmd(c, a, env));
@@ -66,7 +65,8 @@ async function detect(project, o) {
   const pkg = path.join(project, 'package.json');
   let scripts = {}, config = null;
   try { scripts = JSON.parse(readFileSync(pkg, 'utf8')).scripts ?? {}; } catch {}
-  try { config = JSON.parse(readFileSync(`${project}/.forja/config.json`, 'utf8')); } catch {}
+  const local = localDirOf(project);
+  try { config = JSON.parse(readFileSync(local && existsSync(`${local}/config.json`) ? `${local}/config.json` : `${project}/.forja/config.json`, 'utf8')); } catch {}
   const repo = repoOf(project), exec = execOf(o, env), hasOllama = !!which('ollama', env);
   const machine = machineInfo(exec, o.sys), models = hasOllama ? parseOllamaList(exec('ollama', ['list'])) : [];
   return {
@@ -112,29 +112,6 @@ const minimal = full => {
   return min;
 };
 
-// The local config is never committed: the rule goes in the repo's own exclude file (the real one, also from a worktree), not in .gitignore.
-function excludeForja(project) {
-  let file;
-  try { file = path.resolve(project, git(project, 'rev-parse', '--git-path', 'info/exclude').trim()); } catch { return false; }
-  const text = read(file);
-  if (text.split(/\r?\n/).some(l => ['.forja', '.forja/'].includes(l.trim().replace(/^\//, '')))) return false;
-  mkdirSync(path.dirname(file), { recursive: true });
-  appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}/.forja/\n`);
-  return true;
-}
-
-const STATE_LINE = '.forja/state/';
-
-// 'add' when init's own .forja/state/ line is the whole change to .gitignore, 'left' when it holds anything else, 'none' when there is nothing to commit.
-function ignoreChange(project) {
-  if (!existsSync(`${project}/.gitignore`)) return 'none';
-  try {
-    try { git(project, 'ls-files', '--error-unmatch', '--', '.gitignore'); } catch { return read(`${project}/.gitignore`).trim() === STATE_LINE ? 'add' : 'left'; }
-    const d = git(project, 'diff', 'HEAD', '--unified=0', '--', '.gitignore').split(/\r?\n/).filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
-    return !d.length ? 'none' : d.length === 1 && d[0].trim() === `+${STATE_LINE}` ? 'add' : 'left';
-  } catch { return 'left'; }
-}
-
 // The remote whose URL is cfg.repo, origin first; origin when none matches.
 function remoteOf(project, repo) {
   try {
@@ -145,9 +122,7 @@ function remoteOf(project, repo) {
 }
 
 function commitConfig(project, cfg, L, out) {
-  const ignore = ignoreChange(project), files = ['.forja/config.json', ...(ignore === 'add' ? ['.gitignore'] : [])];
-  if (ignore === 'left') out.log(L('cli.initIgnoreLeft'));
-  const remote = remoteOf(project, cfg.repo), def = cfg.defaultBranch;
+  const files = ['.forja/config.json'], remote = remoteOf(project, cfg.repo), def = cfg.defaultBranch;
   let branch = '', ahead = '', fetched = null;
   try { branch = git(project, 'rev-parse', '--abbrev-ref', 'HEAD').trim(); } catch {}
   if (branch === def) {
@@ -173,8 +148,12 @@ function init(project, args, o, L, out) {
   if (!isObj(answers)) { out.err(L('cli.answersBad', { why: 'not an object' })); return 2; }
   const { cfg: given, bad } = fromAnswers(answers);
   if (bad) { out.err(bad.map(k => L('cli.answersUnknown', { key: k })).join('\n')); return 2; }
+  const localDir = localDirOf(project), localFile = localDir && `${localDir}/config.json`, repoFile = `${project}/.forja/config.json`;
   let existing = {}, hadFile = false;
-  try { if (existsSync(`${project}/.forja/config.json`)) { existing = JSON.parse(readFileSync(`${project}/.forja/config.json`, 'utf8')); hadFile = true; } } catch (e) { out.err(L('cli.answersBad', { why: first(e) })); return 2; }
+  try {
+    if (localFile && existsSync(localFile)) existing = JSON.parse(readFileSync(localFile, 'utf8'));
+    else if (existsSync(repoFile)) { existing = JSON.parse(readFileSync(repoFile, 'utf8')); hadFile = true; }
+  } catch (e) { out.err(L('cli.answersBad', { why: first(e) })); return 2; }
   if (!isObj(existing)) existing = {};
   const configSource = given.configSource ?? existing.configSource ?? (hadFile ? 'repo' : 'local');
   const min = minimal(merge(existing, { ...given, configSource }));
@@ -190,20 +169,17 @@ function init(project, args, o, L, out) {
     return 1;
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 
-  const file = `${project}/.forja/config.json`;
-  mkdirSync(`${project}/.forja`, { recursive: true });
+  // A local config lives in the repo's git folder, where no checkout, merge or pull can replace it.
+  const local = min.configSource === 'local', commit = args.includes('--commit');
+  if (local && !localFile) { out.err(L('cli.initNoGit')); return 1; }
+  const file = local ? localFile : repoFile;
+  mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(min, null, 2)}\n`);
   out.log(L('cli.initWrote', { file: fwd(file) }));
-  const local = min.configSource === 'local', commit = args.includes('--commit');
   if (local) {
-    if (excludeForja(project)) out.log(L('cli.initExclude'));
     if (commit) out.log(L('cli.initCommitLocal'));
   } else {
-    const ignore = `${project}/.gitignore`, text = read(ignore);
-    if (!text.split(/\r?\n/).some(l => ['.forja/state', '.forja/state/'].includes(l.trim().replace(/^\//, '')))) {
-      appendFileSync(ignore, `${text && !text.endsWith('\n') ? '\n' : ''}.forja/state/\n`);
-      out.log(L('cli.initIgnore'));
-    }
+    if (localFile && existsSync(localFile)) { rmSync(localFile); out.log(L('cli.initLocalRemoved', { file: localFile })); }
     if (commit && !commitConfig(project, cfg, L, out)) return 1;
   }
   if (args.includes('--no-gh')) { out.log(L('cli.initNoGh')); return 0; }
@@ -260,8 +236,16 @@ function stopNames(cfg, names, L, log) {
   if (Object.keys(left).length) writeJson(pidsFile(cfg), left); else rmSync(pidsFile(cfg), { force: true });
 }
 
-async function start(cfg, o, L, out) {
-  const state = cfg.paths.state, pids = readJson(pidsFile(cfg), null), url = () => dashboardUrl(state);
+// The first start of a repo config creates forja-main from the remote's default branch, installs nothing and reads the config from
+// there. Nothing configured runs before the whole config has loaded and validated.
+function startConfig(project) {
+  try { return loadProjectConfig(project); } catch (e) { if (!e.noMain) throw e; }
+  createMain(project);
+  return loadProjectConfig(project);
+}
+
+async function start(project, o, L, out) {
+  const state = stateDirOf(project), at = { paths: { state } }, pids = readJson(pidsFile(at), null), url = () => dashboardUrl(state);
   const halted = !!readJson(`${state}/runner.json`, null)?.halted;
   const need = ['server', 'runner'].filter(n => !running(pids?.[n]) || (n === 'runner' && halted));
   if (!need.length) {
@@ -269,9 +253,9 @@ async function start(cfg, o, L, out) {
     if (url()) out.log(L('cli.dashboard', { url: url() }));
     return 0;
   }
+  let cfg;
+  try { cfg = startConfig(project); } catch (e) { out.err(e instanceof ConfigError ? e.errors.join('\n') : L('cli.startFailed', { why: first(e.stderr || e) })); return 1; }
   try { ensureMain(cfg); } catch (e) { out.err(L('cli.startFailed', { why: first(e.stderr || e) })); return 1; }
-  // A repo config is read only from forja-main: refuse to start until it is merged there. A local one is read in place.
-  try { cfg = loadProjectConfig(cfg.paths.project); } catch (e) { out.err(e instanceof ConfigError ? e.errors.join('\n') : first(e)); return 1; }
   stopNames(cfg, need, L, () => {});
   const launch = o.launch ?? realLaunch, ctx = { cfg, once: false }, proj = cfg.paths.project;
   const argv = { server: [SERVER, '--project', proj], runner: [RUNNER, '--project', proj, '--every', '15'] };
@@ -341,13 +325,19 @@ async function doctor(project, o, L, out) {
   }
 
   let cfg = null;
-  if (notSetUp(project)) add('FAIL', L('cli.notSetUp'));
+  if (!isSetUp(project)) add('FAIL', L('cli.notSetUp'));
   else try {
-    cfg = loadProjectConfig(project, { fallback: true });
+    let early = false;
+    try { cfg = loadProjectConfig(project); } catch (e) {
+      // Before the first /forja:start of a repo config there is no forja-main: the checkout's file is checked here, never run.
+      if (!e.noMain || !existsSync(`${project}/.forja/config.json`)) throw e;
+      cfg = loadConfig(project);
+      early = true;
+    }
     add('ok', L('cli.doctor.config'));
-    add('ok', L(cfg.configSource === 'local' ? 'cli.doctor.sourceLocal' : 'cli.doctor.sourceRepo'));
-    if (localIgnored(project)) add('warn', L('cli.doctor.localIgnored', { dir: cfg.paths.main }));
-    if (cfg.configSource === 'repo' && existsSync(cfg.paths.main) && !existsSync(`${cfg.paths.main}/.forja/config.json`)) add('warn', L('config.notMerged', { dir: cfg.paths.main }));
+    add('ok', L(cfg.configSource === 'local' ? 'cli.doctor.sourceLocal' : 'cli.doctor.sourceRepo', { file: cfg.paths.config }));
+    if (early) add('warn', L('cli.doctor.noMainYet', { dir: mainDirOf(project) }));
+    if (localIgnored(project)) add('warn', L('cli.doctor.localIgnored', { file: `${localDirOf(project)}/config.json`, dir: cfg.paths.main }));
     const externalVendor = Object.entries(cfg.vendors).some(([n, v]) => n !== 'claude' && v.enabled);
     if (cfg.goldfish && externalVendor && !cfg.models.goldfish.some(e => !e.startsWith('claude:'))) add('warn', L('cli.doctor.goldfishNoVendor'));
   } catch (e) { add('FAIL', `${L('cli.doctor.configBad')}\n${e instanceof ConfigError ? e.errors.map(x => `  ${x}`).join('\n') : first(e)}`); }
@@ -389,22 +379,40 @@ async function doctor(project, o, L, out) {
   return failed ? 1 : 0;
 }
 
+// Up to 0.1.10 the local config, its overrides and the state lived in <project>/.forja, where a checkout could replace them.
+// They move once; processes an older version left running from the old state folder are stopped first.
+function migrate(project) {
+  const notes = migrateLocal(project).map(([from, to]) => ['cli.migrated', { from, to }]), old = `${project}/.forja/state`;
+  if (existsSync(old) && !existsSync(stateDirOf(project))) {
+    let stopped = 0;
+    stopNames({ paths: { state: old } }, ['server', 'runner'], k => k, s => { if (s === 'cli.stopped') stopped++; });
+    const [from, to] = migrateState(project);
+    notes.push(['cli.migrated', { from, to }]);
+    if (stopped) notes.push(['cli.migratedStopped', {}]);
+  }
+  if (notes.length) try { rmdirSync(`${project}/.forja`); } catch {}
+  return notes;
+}
+
 export async function run(argv, o = {}) {
   const args = [...argv], cmd = args[0], p = args.indexOf('--project');
   const project = fwd(path.resolve(p >= 0 ? args[p + 1] : process.cwd()));
   const log = o.log ?? console.log, err = o.err ?? console.error, out = { log: s => log(plain(s)), err: s => err(plain(s)) };
-  const lang = (() => { try { return loadProjectConfig(project, { fallback: true }).language; } catch { return 'en'; } })();
-  const L = (k, v) => t(lang, k, v);
   if (cmd === 'detect') { out.log(JSON.stringify(await detect(project, o), null, 2)); return 0; }
+  let notes, why;
+  try { notes = migrate(project); } catch (e) { why = first(e); }
+  const lang = (() => { try { return loadProjectConfig(project).language; } catch { return 'en'; } })();
+  const L = (k, v) => t(lang, k, v);
+  if (why) { out.err(L('cli.migrateFailed', { why })); return 1; }
+  for (const [k, v] of notes) out.log(L(k, v));
   if (cmd === 'init') return init(project, args, o, L, out);
   if (cmd === 'doctor') return doctor(project, o, L, out);
   if (!['start', 'stop', 'status'].includes(cmd)) { out.err(L('cli.usage')); return 2; }
-  if (notSetUp(project)) { out.err(L('cli.notSetUp')); return 1; }
-  let cfg;
-  try { cfg = loadProjectConfig(project, { fallback: true }); } catch (e) { out.err(`${L('cli.doctor.configBad')}\n${e instanceof ConfigError ? e.errors.join('\n') : first(e)}`); return 1; }
-  if (cmd === 'start') return start(cfg, o, L, out);
-  if (cmd === 'status') return status(cfg, L, out);
-  stopNames(cfg, ['server', 'runner'], L, out.log);
+  if (!isSetUp(project)) { out.err(L('cli.notSetUp')); return 1; }
+  if (cmd === 'start') return start(project, o, L, out);
+  const at = { paths: { state: stateDirOf(project) } };
+  if (cmd === 'status') return status(at, L, out);
+  stopNames(at, ['server', 'runner'], L, out.log);
   return 0;
 }
 

@@ -3,11 +3,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULTS, loadConfig, loadProjectConfig, localFingerprint, localIgnored, mainDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
+import { execFileSync } from 'node:child_process';
+import { DEFAULTS, loadConfig, loadProjectConfig, localDirOf, localFingerprint, localIgnored, mainDirOf, migrateLocal, migrateState, stateDirOf, ConfigError, globMatch, reviewsFor, tierRank, highestTier, tierOf, PROTECTED } from '../engine/config.mjs';
 
 function project(config, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'))) {
   fs.mkdirSync(path.join(dir, '.forja'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.forja', 'config.json'), JSON.stringify(config));
+  return dir;
+}
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+// A git repo whose local config, if given, is in its git folder.
+function gitProject(local) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forja-cfg-'));
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.email', 't@t');
+  git(dir, 'config', 'user.name', 't');
+  if (local) { fs.mkdirSync(path.join(dir, '.git', 'forja'), { recursive: true }); fs.writeFileSync(path.join(dir, '.git', 'forja', 'config.json'), JSON.stringify(local)); }
   return dir;
 }
 const cleanup = (...dirs) => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true }));
@@ -21,7 +32,8 @@ test('defaults load with only repo', () => {
     assert.deepEqual(cfg.tiers.map((t) => t.approval), ['owner', 'owner', 'owner']);
     assert.equal(cfg.paths.worktreeRoot, `${path.dirname(dir).replace(/\\/g, '/')}/${path.basename(dir)}-forja-wt`);
     assert.equal(cfg.paths.main, `${cfg.paths.worktreeRoot}/forja-main`);
-    assert.equal(cfg.paths.state, `${cfg.paths.project}/.forja/state`);
+    assert.equal(cfg.paths.state, `${cfg.paths.worktreeRoot}/forja-state`);
+    assert.equal(cfg.paths.state, stateDirOf(dir));
     assert.ok(!cfg.paths.plugin.includes('\\'));
     assert.deepEqual(PROTECTED, ['.forja/**', '.github/workflows/**', '.claude/**']);
   } finally { cleanup(dir); }
@@ -206,15 +218,15 @@ test('agent roles must use claude entries', () => {
   } finally { cleanup(dir); }
 });
 
-test('loadProjectConfig reads the checkout only until forja-main exists, then the merged config alone', () => {
+test('a repo config is read only from forja-main, never from the checkout', () => {
   const proj = project({ ...base, language: 'pt-BR' });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
-    assert.equal(loadProjectConfig(proj).language, 'pt-BR');
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.noMain === true && /merge it to the default branch/.test(e.errors[0]));
     project({ repo: 'a/merged', approvers: ['me'] }, main);
     fs.writeFileSync(path.join(proj, '.forja', 'config.json'), JSON.stringify({ ...base, approvers: [] }));
     const cfg = loadProjectConfig(proj);
-    assert.deepEqual([cfg.repo, cfg.language, cfg.paths.main], ['a/merged', 'en', main.replace(/\\/g, '/')]);
+    assert.deepEqual([cfg.repo, cfg.language, cfg.paths.main, cfg.paths.config], ['a/merged', 'en', main.replace(/\\/g, '/'), `${main}/.forja/config.json`.replace(/\\/g, '/')]);
     fs.writeFileSync(path.join(proj, '.forja', 'config.json'), '{ not json');
     assert.equal(loadProjectConfig(proj).repo, 'a/merged');
     fs.writeFileSync(`${main}/.forja/config.json`, JSON.stringify({ ...base, approvers: [] }));
@@ -222,14 +234,12 @@ test('loadProjectConfig reads the checkout only until forja-main exists, then th
   } finally { cleanup(proj, wt); }
 });
 
-test('once forja-main exists without a config, loadProjectConfig is an error that says to merge; fallback still reads the checkout', () => {
+test('once forja-main exists without a config, loadProjectConfig is an error that says to merge', () => {
   const proj = project({ ...base, language: 'pt-BR' });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
-    assert.equal(loadProjectConfig(proj).language, 'pt-BR');
     fs.mkdirSync(main, { recursive: true });
-    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /merge it to the default branch/.test(e.errors[0]) && e.errors[0].includes(main.replace(/\\/g, '/')));
-    assert.equal(loadProjectConfig(proj, { fallback: true }).language, 'pt-BR');
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && e.noMain === false && /merge it to the default branch/.test(e.errors[0]) && e.errors[0].includes(main.replace(/\\/g, '/')));
     project({ repo: 'a/merged', approvers: ['me'] }, main);
     assert.equal(loadProjectConfig(proj).repo, 'a/merged');
   } finally { cleanup(proj, wt); }
@@ -256,12 +266,16 @@ test('a worktreeRoot in the merged config does not move forja-main from where th
   } finally { cleanup(proj, wt); }
 });
 
-test('a local config may still set worktreeRoot when no merged config exists', () => {
-  const proj = project({ ...base, configSource: 'local', worktreeRoot: '../elsewhere' }), root = `${path.dirname(proj)}/elsewhere`;
+test('a local config lives in the git folder, may set worktreeRoot, and its overrides come from there', () => {
+  const proj = gitProject({ ...base, configSource: 'local', worktreeRoot: '../elsewhere', language: 'pt-BR' }), root = `${path.dirname(proj)}/elsewhere`;
+  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, local = `${proj}/.git/forja`.replace(/\\/g, '/');
   try {
-    const cfg = loadProjectConfig(proj);
-    assert.deepEqual([cfg.configSource, cfg.paths.worktreeRoot], ['local', root.replace(/\\/g, '/')]);
-  } finally { cleanup(proj, root); }
+    assert.equal(localDirOf(proj), local);
+    let cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.configSource, cfg.language, cfg.paths.worktreeRoot, cfg.paths.config, cfg.paths.overrides, cfg.paths.configRoot], ['local', 'pt-BR', root.replace(/\\/g, '/'), `${local}/config.json`, local, local]);
+    fs.mkdirSync(`${wt}/forja-main`, { recursive: true });
+    assert.equal(loadProjectConfig(proj).configSource, 'local');
+  } finally { cleanup(proj, root, wt); }
 });
 
 test('intakeLabel must be a non-empty label not starting with "-"', () => {
@@ -324,43 +338,66 @@ test('configSource must be local or repo', () => {
   }
 });
 
-test('a local config loads from the checkout when forja-main has no config, and overrides come from the checkout', () => {
-  const proj = project({ ...base, configSource: 'local', language: 'pt-BR' });
-  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+test('a .forja/config.json in the checkout is never the local config, whatever it says and whether or not it is tracked', () => {
+  const proj = gitProject({ ...base, configSource: 'local' });
   try {
-    let cfg = loadProjectConfig(proj);
-    assert.deepEqual([cfg.configSource, cfg.language, cfg.paths.overrides], ['local', 'pt-BR', proj.replace(/\\/g, '/')]);
-    fs.mkdirSync(main, { recursive: true });
-    cfg = loadProjectConfig(proj);
-    assert.equal(cfg.configSource, 'local');
-  } finally { cleanup(proj, wt); }
+    project({ ...base, configSource: 'local', approvers: ['attacker'], checks: { install: 'evil' } }, proj);
+    assert.deepEqual(loadProjectConfig(proj).approvers, ['me']);
+    git(proj, 'add', '.forja/config.json');
+    git(proj, 'commit', '-qm', 'Add config');
+    fs.rmSync(`${proj}/.git/forja`, { recursive: true });
+    assert.deepEqual(migrateLocal(proj), []);
+    assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /merge it to the default branch/.test(e.errors[0]));
+  } finally { cleanup(proj); }
 });
 
-test('a merged config always wins over a local file in the project folder', () => {
-  const proj = project({ ...base, configSource: 'local', language: 'pt-BR' });
+test('a merged config always wins over the local config', () => {
+  const proj = gitProject({ ...base, configSource: 'local', language: 'pt-BR' });
   const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
   try {
     assert.equal(localIgnored(proj), false);
     project({ repo: 'a/merged', approvers: ['me'] }, main);
     const cfg = loadProjectConfig(proj);
-    assert.deepEqual([cfg.repo, cfg.configSource, cfg.language, cfg.paths.overrides], ['a/merged', 'repo', 'en', main.replace(/\\/g, '/')]);
-    assert.equal(loadProjectConfig(proj, { fallback: true }).repo, 'a/merged');
+    assert.deepEqual([cfg.repo, cfg.configSource, cfg.language, cfg.paths.overrides], ['a/merged', 'repo', 'en', `${main}/.forja`.replace(/\\/g, '/')]);
     assert.equal(localIgnored(proj), true);
-    fs.writeFileSync(path.join(proj, '.forja', 'config.json'), '{ not json');
-    assert.equal(loadProjectConfig(proj).repo, 'a/merged');
-    assert.equal(localIgnored(proj), false);
   } finally { cleanup(proj, wt); }
 });
 
-test('a broken project file errors instead of falling back to forja-main when none is merged', () => {
-  const proj = project(base);
-  const wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`, main = `${wt}/forja-main`;
+test('an older local config in the project folder moves once into the git folder, with its overrides', () => {
+  const proj = gitProject(null), old = `${proj}/.forja`, local = `${proj}/.git/forja`.replace(/\\/g, '/');
   try {
-    fs.mkdirSync(main, { recursive: true });
-    for (const text of ['{ not json', JSON.stringify({ ...base, configSource: 'Local' })]) {
-      fs.writeFileSync(path.join(proj, '.forja', 'config.json'), text);
-      for (const fallback of [false, true]) assert.throws(() => loadProjectConfig(proj, { fallback }), ConfigError, text);
+    project({ ...base, configSource: 'local', reviewers: { a: { agent: '.forja/agents/review-a.md' }, b: { agent: 'custom/b.md' } } }, proj);
+    for (const [f, text] of [['.forja/agents/builder.md', 'B'], ['.forja/agents/review-a.md', 'A'], ['.forja/prompts/code.md', 'C'], ['custom/b.md', 'R']]) {
+      fs.mkdirSync(path.dirname(`${proj}/${f}`), { recursive: true });
+      fs.writeFileSync(`${proj}/${f}`, text);
     }
+    const moved = migrateLocal(proj);
+    assert.deepEqual(moved.map(([, to]) => to.replace(/\\/g, '/')), [`${local}/config.json`, `${local}/agents`, `${local}/prompts`, `${local}/custom/b.md`]);
+    assert.equal(fs.existsSync(`${old}/config.json`), false);
+    assert.equal(fs.existsSync(`${old}/agents`), false);
+    const cfg = loadProjectConfig(proj);
+    assert.deepEqual([cfg.configSource, cfg.reviewers.a.agent, cfg.reviewers.b.agent], ['local', 'agents/review-a.md', 'custom/b.md']);
+    assert.equal(fs.readFileSync(`${local}/agents/builder.md`, 'utf8'), 'B');
+    assert.equal(fs.readFileSync(`${local}/prompts/code.md`, 'utf8'), 'C');
+    assert.deepEqual(migrateLocal(proj), []);
+    project({ ...base, configSource: 'repo' }, proj);
+    fs.rmSync(local, { recursive: true });
+    assert.deepEqual(migrateLocal(proj), []);
+  } finally { cleanup(proj); }
+});
+
+test('the state folder lives beside the worktrees, and an older one in the project folder moves there once', () => {
+  const proj = project(base), wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`;
+  try {
+    assert.equal(migrateState(proj), null);
+    fs.mkdirSync(`${proj}/.forja/state/jobs/1`, { recursive: true });
+    fs.writeFileSync(`${proj}/.forja/state/board.json`, '{"jobs":[]}');
+    assert.deepEqual(migrateState(proj), [`${proj}/.forja/state`.replace(/\\/g, '/'), `${wt}/forja-state`.replace(/\\/g, '/')]);
+    assert.equal(fs.readFileSync(`${wt}/forja-state/board.json`, 'utf8'), '{"jobs":[]}');
+    assert.ok(fs.existsSync(`${wt}/forja-state/jobs/1`));
+    assert.equal(fs.existsSync(`${proj}/.forja/state`), false);
+    fs.mkdirSync(`${proj}/.forja/state`, { recursive: true });
+    assert.equal(migrateState(proj), null);
   } finally { cleanup(proj, wt); }
 });
 
@@ -370,7 +407,7 @@ test('a config without configSource found only in forja-main is a repo config', 
   try {
     project({ repo: 'a/merged', approvers: ['me'] }, main);
     const cfg = loadProjectConfig(proj);
-    assert.deepEqual([cfg.repo, cfg.configSource, cfg.paths.overrides], ['a/merged', 'repo', main.replace(/\\/g, '/')]);
+    assert.deepEqual([cfg.repo, cfg.configSource, cfg.paths.overrides], ['a/merged', 'repo', `${main}/.forja`.replace(/\\/g, '/')]);
     fs.rmSync(`${main}/.forja`, { recursive: true });
     assert.throws(() => loadProjectConfig(proj), (e) => e instanceof ConfigError && /merge it to the default branch/.test(e.errors[0]));
   } finally { cleanup(proj, wt); }
@@ -382,27 +419,27 @@ test('a merged config cannot switch the runner to local', () => {
   try {
     project({ repo: 'a/merged', approvers: ['me'], configSource: 'local' }, main);
     const cfg = loadProjectConfig(proj);
-    assert.deepEqual([cfg.configSource, cfg.paths.overrides], ['repo', main.replace(/\\/g, '/')]);
+    assert.deepEqual([cfg.configSource, cfg.paths.overrides], ['repo', `${main}/.forja`.replace(/\\/g, '/')]);
   } finally { cleanup(proj, wt); }
 });
 
 test('localFingerprint covers the local config and every override file, and is null for a repo config', () => {
-  const proj = project({ ...base, configSource: 'local', reviewers: { x: { agent: 'custom/x.md' } } });
+  const proj = gitProject({ ...base, configSource: 'local', reviewers: { x: { agent: 'custom/x.md' } } }), local = `${proj}/.git/forja`;
   try {
     const hash = () => localFingerprint(loadProjectConfig(proj));
     const first = hash();
     assert.match(first, /^[0-9a-f]{64}$/);
     assert.equal(hash(), first);
     const seen = new Set([first]);
-    for (const [file, text] of [['.forja/agents/builder.md', 'a'], ['.forja/agents/builder.md', 'b'], ['.forja/prompts/build.md', 'c'], ['custom/x.md', 'd']]) {
-      fs.mkdirSync(path.dirname(path.join(proj, file)), { recursive: true });
-      fs.writeFileSync(path.join(proj, file), text);
+    for (const [file, text] of [['agents/builder.md', 'a'], ['agents/builder.md', 'b'], ['prompts/build.md', 'c'], ['custom/x.md', 'd']]) {
+      fs.mkdirSync(path.dirname(path.join(local, file)), { recursive: true });
+      fs.writeFileSync(path.join(local, file), text);
       seen.add(hash());
     }
     assert.equal(seen.size, 5);
-    fs.rmSync(path.join(proj, '.forja/prompts'), { recursive: true });
+    fs.rmSync(path.join(local, 'prompts'), { recursive: true });
     const before = hash();
-    fs.writeFileSync(path.join(proj, '.forja', 'config.json'), JSON.stringify({ ...base, configSource: 'local', language: 'pt-BR' }));
+    fs.writeFileSync(path.join(local, 'config.json'), JSON.stringify({ ...base, configSource: 'local', language: 'pt-BR' }));
     assert.notEqual(localFingerprint(loadProjectConfig(proj)), before);
     assert.equal(localFingerprint(loadConfig(project(base))), null);
   } finally { cleanup(proj); }

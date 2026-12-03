@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strings, t } from './i18n.mjs';
 import { alive, aliveAsync, exe } from './platform.mjs';
-import { loadProjectConfig } from './config.mjs';
+import { loadProjectConfig, stateDirOf } from './config.mjs';
 import { idsOf, locked, paths, pruneCommands, read, readJson, writeJson } from './state.mjs';
 import { ID_RE } from './tick.mjs';
 import { chat } from './triage.mjs';
@@ -404,7 +404,7 @@ if (resolve(process.argv[1] ?? '').toLowerCase() === resolve(SELF).toLowerCase()
     console.log(`Forja dashboard: ${dashboardUrl(cfg.paths.state)}`);
     for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => s.close().then(() => process.exit(0)));
   } catch (e) {
-    const dir = `${resolve(project).replace(/\\/g, '/')}/.forja/state/logs`;
+    const dir = `${stateDirOf(project)}/logs`;
     mkdirSync(dir, { recursive: true });
     appendFileSync(`${dir}/server.log`, `${new Date().toISOString()} ${e.message}\n`);
     process.exitCode = 1;

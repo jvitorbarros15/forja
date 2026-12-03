@@ -843,6 +843,7 @@ test('the tick returns the unchanged result shape and holds Claude steps while C
 
 test('the set command writes the board from the CLI', { timeout: 60e3 }, async () => {
   const C = mkEnv(MULTI);
+  put(`${C.cfg.paths.main}/.forja/config.json`, MULTI);
   const out = await new Promise((ok, bad) => execFile(process.execPath, [`${REPO}/engine/tick.mjs`, '--project', C.project, 'set', '5', '{"note":"hi"}', '--event', 'went'], (e, so) => (e ? bad(e) : ok(so))));
   assert.ok(out.trim().endsWith('5.json'));
   const j = JSON.parse(readFileSync(C.P.board, 'utf8')).jobs[0];

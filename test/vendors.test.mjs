@@ -18,7 +18,7 @@ function mkCfg() {
   const root = tmp();
   const cfg = structuredClone(DEFAULTS);
   cfg.language = 'en';
-  cfg.paths = { project: `${root}/p`, main: `${root}/main`, overrides: `${root}/main`, worktreeRoot: root, state: `${root}/p/.forja/state`, plugin: path.resolve(import.meta.dirname, '..').replace(/\\/g, '/') };
+  cfg.paths = { project: `${root}/p`, main: `${root}/main`, configRoot: `${root}/main`, overrides: `${root}/main/.forja`, worktreeRoot: root, state: `${root}/p-forja-wt/forja-state`, plugin: path.resolve(import.meta.dirname, '..').replace(/\\/g, '/') };
   for (const v of ['codex', 'gemini', 'agy']) Object.assign(cfg.vendors[v], { enabled: true, bin: FAKE });
   cfg.vendors.claude = { bin: FAKE };
   return { cfg, root };
