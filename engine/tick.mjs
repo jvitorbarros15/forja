@@ -44,6 +44,8 @@ const later = (at, min) => new Date(at + min * MIN).toISOString();
 
 // When Claude says its limit resets: "resets 12:10am (America/New_York)" or "…|<epoch seconds>"; one hour when it gives no time.
 const MAX_STARTS = 3;
+// jq's @tsv writes a tab, line break, carriage return or backslash inside a field as \t, \n, \r or \\.
+const unTsv = s => s.replace(/\\([tnr\\])/g, (_, c) => ({ t: '\t', n: '\n', r: '\r' })[c] ?? c);
 export function limitReset(text, at = Date.now()) {
   const epoch = text.match(/\|(\d{10})\b/), m = text.match(/resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([\w/+-]+)\))?/i);
   if (epoch) return new Date(Number(epoch[1]) * 1e3).toISOString();
@@ -510,7 +512,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
       event: L(outside ? 'event.closedOutside' : 'event.droppedByOwner'),
     };
   };
-  const RESTART = Object.fromEntries(['pr', 'prState', 'ci', 'prCmd', 'prCmdAt', 'prHead', 'prHeadAt', 'branch', 'tier', 'executor', 'entry', 'approved', 'ciWaited', 'cleanedAt', 'stepRetry', 'agentRetry', 'limitWaits', 'specRevised', 'triage', 'note'].map(k => [k, undefined]));
+  const RESTART = Object.fromEntries(['pr', 'prState', 'ci', 'prCmd', 'prCmdAt', 'prHead', 'prHeadAt', 'branch', 'tier', 'executor', 'entry', 'approved', 'ciWaited', 'cleanedAt', 'stepRetry', 'agentRetry', 'limitWaits', 'specRevised', 'triage', 'note', 'titleHold', 'titleSeen'].map(k => [k, undefined]));
   const approverModel = (job, q) => modelOf(tierOf(cfg, job.tier)?.strongApprover ? cfg.models.approverStrong : cfg.models.approver, q);
 
   function commandSteps(b, q) {
@@ -556,19 +558,40 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
     const label = JSON.stringify(cfg.intakeLabel), seen = readJson(P.ignored, {}), listed = JSON.parse(gh('issue', 'list', '-R', R, '--state', 'open', '--json', 'number,title,updatedAt,labels', '--limit', '500'));
     if (listed.length >= 500 && !warned.has(R)) { warned.add(R); log(`warning: ${R} has 500 or more open issues, so older ${cfg.intakeLabel} issues may not be seen`); }
     const open = listed.filter(i => i.labels?.some(l => l.name === cfg.intakeLabel)), kept = {};
+    // Who added the intake label last, whether the title was renamed after that, and the title it had then; null when unreadable.
+    // A rename the list already shows but the events do not yet means they lag, and they cannot vouch for the title either.
+    const history = i => {
+      let rows;
+      try {
+        rows = gh('api', `repos/${R}/issues/${i.number}/events`, '--paginate', '--jq', `.[]|select((.event=="labeled" and .label.name==${label}) or .event=="renamed")|[.event,(.actor.login // ""),(.rename.from // ""),(.rename.to // "")]|@tsv`)
+          .split('\n').filter(l => l.trim()).map(l => l.replace(/\r$/, '').split('\t').map(unTsv));
+      } catch { return null; }
+      const at = rows.findLastIndex(r => r[0] === 'labeled'), after = rows.slice(at + 1).filter(r => r[0] === 'renamed'), last = rows.findLast(r => r[0] === 'renamed');
+      return { by: rows[at]?.[1] ?? '', renamed: after.length > 0 || (!!last && last[3] !== i.title), title: after[0]?.[2] ?? last?.[3] ?? i.title };
+    };
     for (const i of open) {
       const prior = b.jobs.find(j => j.issue === i.number);
       // A dropped or closed job starts over only for a label added after the drop; the same cycle's leftover label never restarts it.
-      if ((prior && !(['dropped', 'closed'].includes(prior.stage) && i.updatedAt && Date.parse(i.updatedAt) > Date.parse(prior.updatedAt))) || (only && i.number !== only)) continue;
+      // A job held because its title changed after labeling starts when the label is added again, as for a dropped one.
+      if ((prior && !((['dropped', 'closed'].includes(prior.stage) || prior.titleHold) && i.updatedAt && Date.parse(i.updatedAt) > Date.parse(prior.updatedAt))) || (only && i.number !== only)) continue;
       const known = seen[i.number];
       if (known && i.updatedAt && known.updatedAt === i.updatedAt) { kept[i.number] = known; ignored.push({ issue: i.number, labeledBy: known.labeledBy }); continue; }
-      const by = gh('api', `repos/${R}/issues/${i.number}/events`, '--paginate', '--jq', `.[]|select(.event=="labeled" and .label.name==${label})|.actor.login`).trim().split('\n').at(-1);
-      if (!isApprover(by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: by || null }; ignored.push({ issue: i.number, labeledBy: by || null }); continue; }
+      const h = history(i);
+      if (h && !isApprover(h.by)) { if (i.updatedAt) kept[i.number] = { updatedAt: i.updatedAt, labeledBy: h.by || null }; ignored.push({ issue: i.number, labeledBy: h.by || null }); continue; }
       const job = { issue: i.number, round: 0 }, specModel = modelOf(cfg.models.spec, q);
+      const fresh = { ...RESTART, reviews: {}, workers: [], paused: false, retryAt: null, stepFails: null };
+      // The approver approved the title they saw when labeling. A rename after that label, or a history Forja cannot read, waits for
+      // the owner: the job is not started, and a new label starts it.
+      if (!h || h.renamed) {
+        if (prior?.titleHold) continue;
+        const [why, action, event] = h ? ['need.titleChanged', 'action.titleChanged', 'event.titleChanged'] : ['need.historyUnread', 'action.titleChanged', 'event.historyUnread'];
+        const held = ask({ ...prior, ...fresh, ...job }, L(why), L(action));
+        steps.push({ issue: i.number, ...held, set: { ...(prior ? fresh : {}), round: 0, fails: 0, title: h?.title ?? i.title, titleHold: true, ...held.set }, event: L(event) });
+        continue;
+      }
       // An author who is not an approver can close and reopen an issue, or have it dropped and labeled again, to get a fresh spec
       // as often as they like: after MAX_STARTS fresh jobs in a day the owner decides.
       const starts = (prior?.starts ?? []).filter(x => Date.parse(x) > now() - 24 * 3600e3);
-      const fresh = { ...RESTART, reviews: {}, workers: [], paused: false, retryAt: null, stepFails: null };
       if (prior && starts.length >= MAX_STARTS) {
         const held = ask({ ...prior, ...fresh, round: 0 }, L('need.restartCap', { n: MAX_STARTS }), L('action.restartCap'));
         steps.push({ issue: i.number, ...held, set: { ...fresh, round: 0, fails: 0, ...held.set }, event: L('event.restartCap') });
@@ -608,7 +631,7 @@ export function createTick(cfg, { gh = realGh, now = Date.now, log = () => {} } 
     // The spec agent keeps reading the title the job was labeled with. An edit after that is only recorded, once, without its text.
     for (const i of listed) {
       const j = b.jobs.find(x => x.issue === i.number);
-      if (!j || ['merged', 'deployed', 'dropped', 'closed'].includes(j.stage) || typeof j.title !== 'string' || i.title === (j.titleSeen ?? j.title) || (only && i.number !== only) || steps.some(s => s.issue === i.number)) continue;
+      if (!j || j.titleHold || ['merged', 'deployed', 'dropped', 'closed'].includes(j.stage) || typeof j.title !== 'string' || i.title === (j.titleSeen ?? j.title) || (only && i.number !== only) || steps.some(s => s.issue === i.number)) continue;
       steps.push({ issue: i.number, step: 'titleEdited', set: { titleSeen: i.title }, event: L('event.titleEdited') });
     }
     if (deploys.length && canAutoDeploy(b, steps)) steps.push(deployStep(deploys));

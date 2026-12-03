@@ -48,7 +48,7 @@ const job = (E, n, patch = {}) => E.ctx().T.setJob(n, { stage: 'build', round: 1
 
 test('dry-run once prints steps without writing board', async () => {
   const E = mkEnv();
-  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[{"number":5,"title":"Add thing","labels":[{"name":"forja"}]}]' : a[0] === 'api' ? 'owner\n' : ''));
+  E.on((...a) => (a[0] === 'issue' && a[1] === 'list' ? '[{"number":5,"title":"Add thing","labels":[{"name":"forja"}]}]' : a[0] === 'api' ? 'labeled\towner\n' : ''));
   assert.equal(await run(['--project', E.project, '--dry-run'], E.opts), 0);
   const out = E.logs.join('\n');
   assert.match(out, /step pickup #5/);
