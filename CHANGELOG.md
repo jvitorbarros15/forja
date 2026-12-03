@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12 - 2026-12-03
+
+### Fixed
+
+- Paths git reports (the git folder, the worktree list) are canonical, while the project path is whatever the caller passed, so on a symlinked folder (macOS temp folders) or a Windows short 8.3 name they could disagree. Forja now compares both after resolving them, and the main worktree and git folder paths it prints are the real ones.
+
 ## 0.1.11 - 2026-12-03
 
 ### Security
