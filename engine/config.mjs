@@ -300,7 +300,7 @@ export function migrateState(projectDir) {
   if (!fs.existsSync(old) || fs.existsSync(dir)) return null;
   for (let i = 0; ; i++) {
     // Windows refuses the rename for a moment after the processes that held files there were stopped.
-    try { moveSync(old, dir); break; } catch (e) { if (i > 40) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
+    try { moveSync(old, dir); break; } catch (e) { if (i > 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
   }
   return [old, dir];
 }

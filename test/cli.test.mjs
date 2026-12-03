@@ -788,3 +788,29 @@ test('start says so when forja-main cannot fast-forward to the default branch', 
     assert.match(H.text(), /could not be updated from origin: .*fast-forward/i);
   } finally { rm(root); }
 });
+
+test('when the old state cannot be moved, stop and status still work, every other command says why, and the next command moves it', async () => {
+  const { root, project } = mkRepo(), config = readJson(`${project}/.forja/config.json`), wtRoot = `${root}/proj-forja-wt`;
+  dropConfig(project);
+  put(`${project}/.git/forja/config.json`, { ...config, configSource: 'local' });
+  put(`${project}/.forja/state/board.json`, { jobs: [{ issue: 1, stage: 'spec' }] });
+  writeFileSync(wtRoot, 'in the way');
+  try {
+    const S = harness();
+    assert.equal(await run(['status', '--project', project], S.o), 0, S.text());
+    assert.match(S.text(), /could not be moved/);
+    assert.match(S.text(), /Jobs: spec 1/);
+    assert.equal(await run(['stop', '--project', project], harness().o), 0);
+    for (const cmd of ['start', 'doctor']) {
+      const H = harness();
+      assert.equal(await run([cmd, '--project', project], H.o), 1, cmd);
+      assert.match(H.text(), /still running/);
+    }
+    assert.equal(existsSync(`${project}/.forja/state/board.json`), true);
+    rmSync(wtRoot);
+    const N = harness();
+    assert.equal(await run(['status', '--project', project], N.o), 0, N.text());
+    assert.match(N.text(), /Moved .*\.forja\/state/);
+    assert.deepEqual(readJson(`${wtRoot}/forja-state/board.json`).jobs, [{ issue: 1, stage: 'spec' }]);
+  } finally { rm(root); }
+});

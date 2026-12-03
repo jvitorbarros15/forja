@@ -419,7 +419,16 @@ export async function run(argv, o = {}) {
   try { notes = migrate(project); } catch (e) { why = first(e); }
   const lang = (() => { try { return loadProjectConfig(project).language; } catch { return 'en'; } })();
   const L = (k, v) => t(lang, k, v);
-  if (why) { out.err(L('cli.migrateFailed', { why })); return 1; }
+  if (why) {
+    // Old job processes can still hold files in the old state folder (Windows refuses the move): stop and status work from where the
+    // state still is, every other command waits, and the move is tried again on the next command.
+    out.err(L('cli.migrateFailed', { why }));
+    if (cmd !== 'stop' && cmd !== 'status') return 1;
+    const at = { paths: { state: existsSync(stateDirOf(project)) || !existsSync(`${project}/.forja/state`) ? stateDirOf(project) : `${project}/.forja/state` } };
+    if (cmd === 'status') return status(at, L, out);
+    stopNames(at, ['server', 'runner'], L, out.log);
+    return 0;
+  }
   for (const [k, v] of notes) out.log(L(k, v));
   if (cmd === 'init') return init(project, args, o, L, out);
   if (cmd === 'doctor') return doctor(project, o, L, out);

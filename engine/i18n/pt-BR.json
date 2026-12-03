@@ -209,7 +209,7 @@
   "cli.migrated": "Movi {from} para {to}",
   "cli.migratedStopped": "Parei os processos da Forja que uma versão anterior deixou rodando. Rode /forja:start para iniciá-los de novo.",
   "config.mainRefreshFailed": "O forja-main ({dir}) não pôde ser atualizado a partir do origin: {why}. O forja-main só acompanha a branch padrão: remova-o com git worktree remove --force \"{dir}\" e rode /forja:start de novo.",
-  "cli.migrateFailed": "Não consegui mover os arquivos da Forja para fora da pasta do projeto: {why}",
+  "cli.migrateFailed": "Ainda não consegui mover os arquivos antigos da Forja para fora da pasta do projeto ({why}). Provavelmente há jobs antigos da Forja rodando: espere terminarem ou pare-os e rode o comando de novo. Até lá só stop e status funcionam.",
   "cli.usage": "uso: cli.mjs detect|init|start|stop|status|doctor --project <dir>",
   "cli.answersBad": "Não consegui ler as respostas: {why}",
   "cli.answersUnknown": "Chave de resposta desconhecida: {key}",
