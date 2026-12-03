@@ -209,6 +209,7 @@
   "cli.migrated": "Movi {from} para {to}",
   "cli.migratedStopped": "Parei os processos da Forja que uma versão anterior deixou rodando. Rode /forja:start para iniciá-los de novo.",
   "config.mainRefreshFailed": "O forja-main ({dir}) não pôde ser atualizado a partir do origin: {why}. O forja-main só acompanha a branch padrão: remova-o com git worktree remove --force \"{dir}\" e rode /forja:start de novo.",
+  "config.mainAhead": "O forja-main tem um commit próprio que não está em origin/{branch}, então não pode ser a configuração mesclada. Se não for seu, rode: git -C {dir} reset --hard origin/{branch}",
   "cli.linkedWorktree": "{dir} é um worktree git vinculado. A Forja roda só a partir do worktree principal do repositório ({main}): a configuração na pasta git e o estado são compartilhados por repositório, então um segundo worktree rodaria com a configuração do primeiro, ou a sobrescreveria. Rode o comando lá.",
   "cli.notTopLevel": "{dir} não é a pasta de topo do repositório git. A Forja roda só a partir da pasta de topo ({top}): uma subpasta teria estado e forja-main próprios. Rode o comando lá, ou passe --project {top}.",
   "cli.notGitRepo": "{dir} não está dentro de um repositório git. A Forja roda a partir da pasta de topo de um.",

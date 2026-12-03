@@ -68,6 +68,18 @@ export function cleanMain(main, state = null) {
   git(main, 'clean', '-qfd', '-e', 'node_modules', '-e', '.pnp.*');
 }
 
+// forja-main only fast-forwards to origin, so a commit of its own (a check command could make one) would otherwise be read as the
+// merged config. exact: it must be at origin/<branch> itself, as right after a fast-forward; else it may also be behind it.
+export function checkMain(main, branch, { exact = false } = {}) {
+  let ok = false;
+  try {
+    const head = git(main, 'rev-parse', 'HEAD').trim(), origin = git(main, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`).trim();
+    ok = head === origin;
+    if (!ok && !exact) try { git(main, 'merge-base', '--is-ancestor', head, origin); ok = true; } catch {}
+  } catch {}
+  if (!ok) throw new Error(t('en', 'config.mainAhead', { dir: main, branch }));
+}
+
 // forja-main only ever fast-forwards to the default branch. Nothing is run in the project checkout but fetch and worktree add.
 // `install: false` skips the dependency install, which can take minutes: the runner uses it before a spec so one job's install never holds up the others.
 export function ensureMain(cfg, { install = true, force = false } = {}) {
@@ -77,6 +89,7 @@ export function ensureMain(cfg, { install = true, force = false } = {}) {
     if (!force && deploying(state)) return;
     cleanMain(main);
     git(main, 'merge', '-q', '--ff-only', `origin/${cfg.defaultBranch}`);
+    checkMain(main, cfg.defaultBranch, { exact: true });
   } else git(project, 'worktree', 'add', '-q', '--detach', main, `origin/${cfg.defaultBranch}`);
   if (install) syncDeps(cfg);
 }
@@ -101,6 +114,7 @@ export function refreshMain(project) {
   const main = mainDirOf(project), ref = originHead(project);
   cleanMain(main);
   git(main, 'merge', '-q', '--ff-only', `origin/${ref}`);
+  checkMain(main, ref, { exact: true });
 }
 
 const link = (cfg, wt) => {

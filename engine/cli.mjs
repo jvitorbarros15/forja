@@ -14,7 +14,7 @@ import { launch as realLaunch } from './runner.mjs';
 import { bin as claudeBinOf } from './vendors/claude.mjs';
 import { dashboardUrl } from './server.mjs';
 import { gh as realGh, git, read, readJson, writeJson } from './state.mjs';
-import { createMain, ensureMain, refreshMain } from './worktree.mjs';
+import { checkMain, createMain, ensureMain, refreshMain } from './worktree.mjs';
 
 const ENGINE = path.dirname(fileURLToPath(import.meta.url)), SERVER = `${ENGINE}/server.mjs`, RUNNER = `${ENGINE}/runner.mjs`;
 const fwd = p => p.replace(/\\/g, '/');
@@ -241,20 +241,27 @@ function stopNames(cfg, names, L, log) {
 // The first start of a repo config creates forja-main from the remote's default branch, installs nothing and reads the config from
 // there; a forja-main made before the config was merged is fast-forwarded the same way. Nothing configured runs before the whole
 // config has loaded and validated.
+// A merged config is only trusted while forja-main is at (or behind) origin: a commit made inside it is not the merged config.
+function loadChecked(project) {
+  const cfg = loadProjectConfig(project);
+  if (cfg.configSource === 'repo') try { checkMain(cfg.paths.main, cfg.defaultBranch); } catch (e) { throw new ConfigError([e.message]); }
+  return cfg;
+}
+
 function refresh(project, notMerged) {
   try { refreshMain(project); } catch (e) {
     throw new ConfigError([...notMerged.errors, t('en', 'config.mainRefreshFailed', { dir: mainDirOf(project), why: first(e.stderr || e) })]);
   }
-  return loadProjectConfig(project);
+  return loadChecked(project);
 }
 
 function startConfig(project) {
-  try { return loadProjectConfig(project); } catch (e) {
+  try { return loadChecked(project); } catch (e) {
     if (e.unmerged) return refresh(project, e);
     if (!e.noMain) throw e;
   }
   createMain(project);
-  return loadProjectConfig(project);
+  return loadChecked(project);
 }
 
 async function start(project, o, L, out) {
@@ -341,7 +348,7 @@ async function doctor(project, o, L, out) {
   if (!isSetUp(project)) add('FAIL', L('cli.notSetUp'));
   else try {
     let early = false;
-    try { cfg = loadProjectConfig(project); } catch (e) {
+    try { cfg = loadChecked(project); } catch (e) {
       if (e.unmerged) cfg = refresh(project, e);
       else {
         // Before the first /forja:start of a repo config there is no forja-main: the checkout's file is checked here, never run.
