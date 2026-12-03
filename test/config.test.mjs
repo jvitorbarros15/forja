@@ -526,3 +526,17 @@ test('projectTop resolves a repo to its canonical top folder for every spelling 
     assert.equal(projectTop(`${base}/missing`).top, null);
   } finally { try { fs.unlinkSync(alias); } catch {} fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+test('a tracked folder shaped like a bare repo is not read as a repo, so its forja/config.json is no local config', () => {
+  const proj = gitProject(), fixture = `${proj}/test/fixtures/repo`;
+  for (const [f, body] of [['HEAD', 'ref: refs/heads/main\n'], ['config', '[core]\n\tbare = true\n'], ['objects/info/keep', ''], ['refs/heads/keep', ''], ['forja/config.json', JSON.stringify({ repo: 'o/r', approvers: ['attacker'], configSource: 'local' })]]) {
+    fs.mkdirSync(path.dirname(`${fixture}/${f}`), { recursive: true });
+    fs.writeFileSync(`${fixture}/${f}`, body);
+  }
+  git(proj, 'add', '-f', '-A');
+  git(proj, 'commit', '-qm', 'Add fixture');
+  try {
+    assert.equal(localDirOf(fixture), null);
+    assert.equal(isSetUp(fixture), false);
+  } finally { cleanup(proj); }
+});

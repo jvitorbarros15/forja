@@ -19,6 +19,6 @@ export function runAgent(cfg, role, a, onPid) {
   const fm = renderAgent(cfg, role), allow = role.allow(a), dirs = [a.jobDir ?? paths(cfg).jobs(a.issue), ...(a.dirs ?? []), ...fm.skillDirs];
   const tools = [...new Set(allow.map((t) => t.split('(')[0]))].join(',');
   const argv = ['-p', '--model', a.model, '--output-format', 'json', '--restricted', '--strict-mcp-config', '--permission-mode', 'dontAsk', '--tools', tools, '--allowedTools', ...allow, '--disallowedTools', ...role.deny, '--add-dir', ...dirs, '--append-system-prompt', fm.body];
-  const env = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '*' };
+  const env = { ...process.env, GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '*', GIT_CONFIG_KEY_1: 'safe.bareRepository', GIT_CONFIG_VALUE_1: 'explicit' };
   return exec(bin(cfg), argv, { cwd: a.cwd, env, input: a.prompt, timeoutMs: cfg.limits.agentTimeoutMin * 60e3, onPid }).then(({ code, out, err }) => ({ code, out, err }));
 }

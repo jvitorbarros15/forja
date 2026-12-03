@@ -85,7 +85,8 @@ const ATTRIBUTION = /generated with \[?claude code|^\s*(?:🤖\s*)?co-authored-b
 export const stripAttribution = text => String(text ?? '').split('\n').filter(l => !ATTRIBUTION.test(l)).join('\n').replace(/\n(?:[ \t]*\n){3,}/g, '\n\n\n').trim();
 const run = (cmd, a) => execFileSync(exe(cmd), a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256e6, windowsHide: true });
 export const gh = (...a) => run('gh', a);
-export const git = (cwd, ...a) => run('git', ['-c', 'safe.directory=*', '-C', cwd, ...a]);
+// A folder of tracked files shaped like a bare repo (HEAD, config, objects, refs) is never taken as a repo: bare repos are used only when named.
+export const git = (cwd, ...a) => run('git', ['-c', 'safe.directory=*', '-c', 'safe.bareRepository=explicit', '-C', cwd, ...a]);
 
 export function paths(cfg) {
   const s = cfg.paths.state;
