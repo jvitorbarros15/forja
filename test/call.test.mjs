@@ -908,3 +908,19 @@ test('from round 2 an external reviewer gets the previous findings and is told t
   put(`${E.J(81)}/round-2/review-code.md`, 'VERDICT: PASS\n- checked: a.js:1.\n');
   assert.doesNotMatch(await stdin(3), /^# Previous round findings$/m);
 });
+
+test('after Forja\'s commit HEAD is resolved once, and the diff recheck and the recorded commit both use that sha', async () => {
+  const E = mkEnv(), wt = job(E, 19), trace = `${E.root}/git-trace.txt`;
+  put(`${wt}/src/a.js`, 'export const a = 2;\n');
+  process.env.GIT_TRACE = trace;
+  try { await check(E.cfg, 19, 'claude:sonnet', 1); } finally { delete process.env.GIT_TRACE; }
+  assert.match(rd(`${E.J(19)}/build.md`), /^BUILD: OK/);
+  const lines = rd(trace).split('\n').filter(l => /built-in: git /.test(l)).map(l => l.replace(/^.*built-in: git /, ''));
+  const at = lines.findIndex(l => /(^| )commit /.test(l) && /-m /.test(l));
+  assert.ok(at >= 0, 'commit not traced');
+  const after = lines.slice(at + 1), sha = g(wt, 'rev-parse', 'HEAD').trim();
+  assert.equal(after.filter(l => /^rev-parse HEAD$/.test(l)).length, 1, after.join('\n'));
+  for (const l of after.filter(l => /^(diff|log) /.test(l) && !/--numstat/.test(l))) assert.doesNotMatch(l, /(^| )HEAD$/, `still reads HEAD: ${l}`);
+  assert.ok(after.some(l => /^diff .* --no-renames /.test(l) && l.includes(sha)), 'diff recheck does not use the sha');
+  assert.ok(after.some(l => /^log -1 /.test(l) && l.includes(sha)), 'log does not use the sha');
+});

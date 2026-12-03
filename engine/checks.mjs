@@ -125,14 +125,15 @@ export async function check(cfg, n, exec, round, failed = '') {
         // the flags are worked out again from what was committed; any difference fails the build.
         const before = git(wt, 'rev-parse', 'HEAD').trim(), noHooks = mkdtempSync(`${tmpdir()}/forja-nohooks-`);
         try { git(wt, '-c', `core.hooksPath=${noHooks}`, 'commit', '-q', '-m', msg); } finally { rmSync(noHooks, { recursive: true, force: true }); }
-        const committed = git(wt, 'diff', '--name-only', '-z', '--no-renames', base, 'HEAD').split('\0').filter(Boolean);
+        // HEAD is read once: a process that moves it later cannot make the commit named below differ from the one checked here.
+        const head = git(wt, 'rev-parse', 'HEAD').trim(), committed = git(wt, 'diff', '--name-only', '-z', '--no-renames', base, head).split('\0').filter(Boolean);
         const extra = [...new Set([...committed, ...staged])].filter(f => !(committed.includes(f) && staged.includes(f)));
         prot = isProt([...staged, ...committed]);
         outside = outsideOf([...new Set([...staged, ...committed])]);
         if (extra.length) {
           git(wt, 'reset', '-q', before);
           notes = L('check.commitChanged', { files: extra.join(', ') });
-        } else commit = git(wt, 'log', '-1', '--format=%h %s', 'HEAD').trim();
+        } else commit = git(wt, 'log', '-1', '--format=%h %s', head).trim();
       }
     }
   }
