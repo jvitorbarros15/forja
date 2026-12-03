@@ -13,7 +13,7 @@
   "event.titleChanged": "Parada para você: o título mudou depois do rótulo; rotule de novo para confirmar",
   "event.historyUnread": "Parada para você: não consegui ler quem rotulou a issue e se o título mudou",
   "event.titleEdited": "Título da issue editado depois do rótulo; a Forja mantém o título que leu primeiro",
-  "need.restartCap": "Esta issue foi reiniciada {n} vezes em 24 horas (fechada e reaberta, ou descartada e rotulada de novo), então a Forja parou de abrir novos jobs para ela.",
+  "need.restartCap": "Esta issue foi iniciada {n} vezes em 24 horas (a primeira vez, depois fechada e reaberta, ou descartada e rotulada de novo), então a Forja parou de abrir novos jobs para ela.",
   "need.titleChanged": "O título da issue mudou depois do rótulo, então a Forja não a iniciou: quem aprovou pode não ter visto este título. Título alterado depois do rótulo; rotule de novo para confirmar.",
   "need.historyUnread": "A Forja não conseguiu ler no GitHub o histórico de rótulos e renomeações da issue, então não pôde confirmar que alguém que aprova rotulou este título, e não a iniciou.",
   "action.restartCap": "Refaça para escrever uma nova especificação a partir do pedido original, ou descarte. Depois de 24 horas ela pode reiniciar sozinha.",
