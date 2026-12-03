@@ -293,7 +293,12 @@ export const isSetUp = (projectDir) => mergedText(projectDir) !== null || [local
 const tracked = (projectDir, rel) => { try { return !!git(projectDir, 'ls-files', '--', rel).trim(); } catch { return true; } };
 const moveSync = (from, to) => {
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  try { fs.renameSync(from, to); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); }
+  try { fs.renameSync(from, to); } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    // Another volume: copy, then delete. A copy that fails partway leaves nothing behind, so the next command tries again from the intact original.
+    try { fs.cpSync(from, to, { recursive: true }); } catch (err) { fs.rmSync(to, { recursive: true, force: true }); throw err; }
+    fs.rmSync(from, { recursive: true, force: true });
+  }
 };
 
 // Before 0.1.11 a local config was <project>/.forja/config.json, with overrides in .forja/agents and .forja/prompts: a checkout of a

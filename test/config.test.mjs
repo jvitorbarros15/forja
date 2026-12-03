@@ -574,3 +574,20 @@ test('the state folder follows the worktreeRoot of a local config, and a merged 
     assert.equal(loadProjectConfig(proj).paths.state, `${wt}/forja-state`);
   } finally { cleanup(proj, root, wt); }
 });
+
+test('a state move across volumes that fails partway leaves no partial folder, so the next command can try again', (t) => {
+  const proj = project(base), wt = `${path.dirname(proj)}/${path.basename(proj)}-forja-wt`;
+  fs.mkdirSync(`${proj}/.forja/state/jobs/1`, { recursive: true });
+  fs.writeFileSync(`${proj}/.forja/state/board.json`, '{"jobs":[]}');
+  const cross = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); });
+  t.mock.method(fs, 'cpSync', (from, to) => { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(`${to}/board.json`, '{'); throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); });
+  try {
+    assert.throws(() => migrateState(proj), /disk full/);
+    assert.equal(fs.existsSync(`${wt}/forja-state`), false);
+    assert.equal(fs.readFileSync(`${proj}/.forja/state/board.json`, 'utf8'), '{"jobs":[]}');
+    t.mock.restoreAll();
+    assert.ok(cross.mock.callCount() > 0);
+    assert.ok(migrateState(proj));
+    assert.equal(fs.readFileSync(`${wt}/forja-state/board.json`, 'utf8'), '{"jobs":[]}');
+  } finally { t.mock.restoreAll(); cleanup(proj, wt); }
+});
