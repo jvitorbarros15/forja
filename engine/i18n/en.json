@@ -76,6 +76,7 @@
   "action.outsidePaths": "A stronger executor would not fix this. Redo with a note that keeps the change inside the tier's paths, or raise the tier in the spec.",
   "runner.localChanged": "Local config or overrides changed while running; review them and run /forja:start again",
   "config.notMerged": ".forja/config.json is not in forja-main ({dir}) yet. Commit it and merge it to the default branch: Forja reads a repo config only from the merged branch. To keep the config on this machine instead, run /forja:setup and choose local.",
+  "config.customRoot": "forja-main is at {found}, but a repo config is now read only from {dir}: a custom worktreeRoot is no longer supported in repo mode, and Forja will not read the config anywhere else. Stop Forja, create the folder {root}, move the worktree with git worktree move \"{found}\" \"{dir}\" (and each forja-<issue> worktree beside it the same way, or drop those jobs), then remove worktreeRoot from .forja/config.json. Or switch to a local config with /forja:setup.",
   "need.headMoved": "The head of PR #{pr} is not the commit Forja reviewed, so it was not merged.",
   "need.readyTier": "PR #{pr} is ready: checks, reviews, final approval and CI passed. It is tier {tier}, which only goes to main with your Approve.",
   "need.repeated": "{why} (twice in a row)",

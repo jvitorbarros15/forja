@@ -222,10 +222,21 @@ export function localIgnored(projectDir) {
   return !!local && fs.existsSync(mergedFile(projectDir)) && fs.existsSync(local);
 }
 
-// A failed load of a repo config. `noMain` marks the one case /forja:start may fix by creating forja-main.
+// A forja-main worktree of this repo somewhere other than the derived folder: one made by 0.1.9 or earlier for a custom worktreeRoot.
+function strayMain(projectDir) {
+  const dir = mainDirOf(projectDir).toLowerCase();
+  try {
+    return git(projectDir, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '))
+      .map((l) => fwd(l.slice(9).trim())).find((p) => path.posix.basename(p) === 'forja-main' && p.toLowerCase() !== dir) ?? null;
+  } catch { return null; }
+}
+
+// A failed load of a repo config: it fails closed, never falling back to the checkout's file. `noMain` marks the one case
+// /forja:start may fix by creating forja-main; a forja-main left in an old custom worktreeRoot is not that case.
 function repoError(projectDir) {
-  const dir = mainDirOf(projectDir), e = new ConfigError([t('en', 'config.notMerged', { dir })]);
-  e.noMain = !fs.existsSync(dir);
+  const dir = mainDirOf(projectDir), found = strayMain(projectDir);
+  const e = new ConfigError([found ? t('en', 'config.customRoot', { found, dir, root: path.posix.dirname(dir) }) : t('en', 'config.notMerged', { dir })]);
+  e.noMain = !found && !fs.existsSync(dir);
   return e;
 }
 

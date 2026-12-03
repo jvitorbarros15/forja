@@ -682,3 +682,27 @@ test('doctor checks the ollama triage model against ollama list', async () => {
   assert.match(await level('qwen2.5:3b', LIST), /^\[warn\] .*run: ollama pull qwen2\.5:3b$/);
   assert.match(await level('qwen2.5:3b', ''), /^\[warn\] .*run: ollama pull qwen2\.5:3b$/);
 });
+
+test('a repo install whose forja-main sits in an old custom worktreeRoot refuses to start and doctor fails, never reading the checkout', async () => {
+  const { root, project } = mkRepo(), config = readJson(`${project}/.forja/config.json`), marker = `${root}/pwned`, old = `${root}/wtA/forja-main`;
+  g(project, 'worktree', 'add', '-q', '--detach', old, 'origin/main');
+  put(`${project}/.forja/config.json`, { ...config, worktreeRoot: '../wtA', approvers: ['attacker'], checks: { install: `node -e "require('fs').writeFileSync('${marker}','x')"` } });
+  const H = harness();
+  H.o.launch = serverOrIdle;
+  try {
+    assert.equal(await run(['start', '--project', project], H.o), 1, H.text());
+    assert.match(H.text(), /custom worktreeRoot is no longer supported in repo mode/);
+    assert.ok(H.text().includes(`git worktree move "${old}" "${root}/proj-forja-wt/forja-main"`), H.text());
+    assert.equal(existsSync(`${root}/proj-forja-wt/forja-main`), false);
+    assert.equal(existsSync(marker), false);
+    const D = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+    D.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    assert.equal(await run(['doctor', '--project', project], D.o), 1);
+    assert.match(D.text(), /\[FAIL\] The configuration is not valid:\n {2}forja-main is at .*custom worktreeRoot/);
+    mkdirSync(`${root}/proj-forja-wt`, { recursive: true });
+    g(project, 'worktree', 'move', old, `${root}/proj-forja-wt/forja-main`);
+    assert.equal(await run(['start', '--project', project], harness({ launch: serverOrIdle }).o), 0);
+    assert.deepEqual(loadProjectConfig(project).approvers, config.approvers);
+    assert.equal(existsSync(marker), false);
+  } finally { await run(['stop', '--project', project], harness().o); rm(root); }
+});
