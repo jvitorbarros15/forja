@@ -12,7 +12,8 @@ const COMMANDS = ['setup', 'start', 'stop', 'status', 'doctor'];
 test('every command has frontmatter and references cli.mjs with CLAUDE_PLUGIN_ROOT', () => {
   for (const name of COMMANDS) {
     const text = read(`commands/${name}.md`);
-    assert.match(text, /^---\ndescription: .+\nallowed-tools: Bash\(node:\*\)(, Bash\(ollama (pull|list):\*\))*\n---/, `${name} frontmatter`);
+    assert.match(text, /^---\ndescription: .+\nallowed-tools: Bash\(node "\$\{CLAUDE_PLUGIN_ROOT\}\/engine\/cli\.mjs":\*\)(, Bash\(ollama (pull|list):\*\))*\n---/, `${name} frontmatter`);
+    assert.doesNotMatch(text, /Bash\(node:\*\)/, `${name} grants any node command`);
     assert.match(text, /node "\$\{CLAUDE_PLUGIN_ROOT\}\/engine\/cli\.mjs" /, `${name} cli call`);
   }
   for (const name of ['start', 'stop', 'status', 'doctor']) {
@@ -80,7 +81,7 @@ test('the vendors setup asks about are the optional vendor CLIs detect looks for
 
 test('setup offers a local triage model and asks before any ollama pull, with only the two ollama patterns allowed', () => {
   const text = read('commands/setup.md'), tools = text.match(/^allowed-tools: (.+)$/m)[1].split(', ');
-  assert.deepEqual(tools, ['Bash(node:*)', 'Bash(ollama pull:*)', 'Bash(ollama list:*)']);
+  assert.deepEqual(tools, ['Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)', 'Bash(ollama pull:*)', 'Bash(ollama list:*)']);
   assert.match(text, /ollama\.recommend/);
   assert.match(text, /Never run `ollama pull` without that yes/);
   assert.match(text, /separate, explicit confirmation[^\n]*download size/);

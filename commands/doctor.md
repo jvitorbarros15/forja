@@ -1,6 +1,6 @@
 ---
 description: Check that Forja's config, CLIs, gh auth and check commands are ready
-allowed-tools: Bash(node:*)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)
 ---
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" doctor --project "$PWD"`.

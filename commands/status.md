@@ -1,6 +1,6 @@
 ---
 description: Show whether Forja is running and what its board holds
-allowed-tools: Bash(node:*)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs":*)
 ---
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/engine/cli.mjs" status --project "$PWD"`.
