@@ -210,6 +210,7 @@
   "cli.notSetUp": "A Forja ainda não está configurada neste repositório. Rode /forja:setup.",
   "cli.migrated": "Movi {from} para {to}",
   "cli.migratedStopped": "Parei os processos da Forja que uma versão anterior deixou rodando. Rode /forja:start para iniciá-los de novo.",
+  "cli.mainNoFastForward": "O forja-main ({dir}) não conseguiu avançar até origin/{ref}: {why}. O forja-main só acompanha a branch padrão: remova-o com git worktree remove --force \"{dir}\" e rode /forja:start de novo.",
   "cli.migrateFailed": "Não consegui mover os arquivos da Forja para fora da pasta do projeto: {why}",
   "cli.usage": "uso: cli.mjs detect|init|start|stop|status|doctor --project <dir>",
   "cli.answersBad": "Não consegui ler as respostas: {why}",

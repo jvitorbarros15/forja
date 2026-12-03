@@ -231,12 +231,14 @@ function strayMain(projectDir) {
   } catch { return null; }
 }
 
-// A failed load of a repo config: it fails closed, never falling back to the checkout's file. `noMain` marks the one case
-// /forja:start may fix by creating forja-main; a forja-main left in an old custom worktreeRoot is not that case.
+// A failed load of a repo config: it fails closed, never falling back to the checkout's file. `noMain` marks the case /forja:start
+// fixes by creating forja-main, `unmerged` the case it fixes by fast-forwarding an existing one; a forja-main left in an old custom
+// worktreeRoot is neither.
 function repoError(projectDir) {
   const dir = mainDirOf(projectDir), found = strayMain(projectDir);
   const e = new ConfigError([found ? t('en', 'config.customRoot', { found, dir, root: path.posix.dirname(dir) }) : t('en', 'config.notMerged', { dir })]);
   e.noMain = !found && !fs.existsSync(dir);
+  e.unmerged = !found && !e.noMain;
   return e;
 }
 

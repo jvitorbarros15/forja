@@ -15,7 +15,7 @@ import { launch as realLaunch } from './runner.mjs';
 import { bin as claudeBinOf } from './vendors/claude.mjs';
 import { dashboardUrl } from './server.mjs';
 import { gh as realGh, git, read, readJson, writeJson } from './state.mjs';
-import { createMain, ensureMain } from './worktree.mjs';
+import { createMain, ensureMain, refreshMain } from './worktree.mjs';
 
 const ENGINE = path.dirname(fileURLToPath(import.meta.url)), SERVER = `${ENGINE}/server.mjs`, RUNNER = `${ENGINE}/runner.mjs`;
 const fwd = p => p.replace(/\\/g, '/');
@@ -239,10 +239,12 @@ function stopNames(cfg, names, L, log) {
 }
 
 // The first start of a repo config creates forja-main from the remote's default branch, installs nothing and reads the config from
-// there. Nothing configured runs before the whole config has loaded and validated.
+// there; a forja-main made before the config was merged is fast-forwarded the same way. Nothing configured runs before the whole
+// config has loaded and validated.
 function startConfig(project) {
-  try { return loadProjectConfig(project); } catch (e) { if (!e.noMain) throw e; }
-  createMain(project);
+  try { return loadProjectConfig(project); } catch (e) {
+    if (e.noMain) createMain(project); else if (e.unmerged) refreshMain(project); else throw e;
+  }
   return loadProjectConfig(project);
 }
 
@@ -331,10 +333,13 @@ async function doctor(project, o, L, out) {
   else try {
     let early = false;
     try { cfg = loadProjectConfig(project); } catch (e) {
-      // Before the first /forja:start of a repo config there is no forja-main: the checkout's file is checked here, never run.
-      if (!e.noMain || !existsSync(`${project}/.forja/config.json`)) throw e;
-      cfg = loadConfig(project);
-      early = true;
+      if (e.unmerged) { refreshMain(project); cfg = loadProjectConfig(project); }
+      else {
+        // Before the first /forja:start of a repo config there is no forja-main: the checkout's file is checked here, never run.
+        if (!e.noMain || !existsSync(`${project}/.forja/config.json`)) throw e;
+        cfg = loadConfig(project);
+        early = true;
+      }
     }
     add('ok', L('cli.doctor.config'));
     add('ok', L(cfg.configSource === 'local' ? 'cli.doctor.sourceLocal' : 'cli.doctor.sourceRepo', { file: cfg.paths.config }));

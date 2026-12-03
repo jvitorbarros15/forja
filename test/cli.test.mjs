@@ -715,3 +715,69 @@ test('on Windows doctor counts only the PATH entries used at run time, never a c
   assert.match(H.text(), /\[FAIL\] gh /);
   assert.match(H.text(), /\[ok\] git is on PATH/);
 });
+
+const mergeConfigToOrigin = (project, config) => {
+  put(`${project}/.forja/config.json`, config);
+  g(project, 'add', '-f', '.forja/config.json');
+  g(project, 'commit', '-qm', 'Add Forja config');
+  g(project, 'push', '-q', 'origin', 'main');
+};
+
+test('start after the config is merged fast-forwards a forja-main made before the merge, installing nothing', async () => {
+  const { root, project } = mkRepo(), config = readJson(`${project}/.forja/config.json`), marker = `${root}/pwned`;
+  dropConfig(project);
+  put(`${project}/.forja/config.json`, config);
+  const H = harness();
+  H.o.launch = serverOrIdle;
+  try {
+    assert.equal(await run(['start', '--project', project], H.o), 1);
+    assert.match(H.text(), /not in forja-main/);
+    assert.equal(existsSync(`${root}/proj-forja-wt/forja-main/.forja/config.json`), false);
+    const merged = { ...config, checks: { install: `node -e "require('fs').writeFileSync('${marker}','x')"` } };
+    mergeConfigToOrigin(project, merged);
+    const D = harness({ ghOut: () => "Token scopes: 'repo'\n" });
+    D.o.env = { PATH: fakeBin(tmp(), 'git', 'gh', 'claude') };
+    await run(['doctor', '--project', project], D.o);
+    assert.match(D.text(), /\[ok\] config source: repo/);
+    assert.equal(existsSync(marker), false, 'doctor ran the install');
+    const S = harness();
+    S.o.launch = serverOrIdle;
+    assert.equal(await run(['start', '--project', project], S.o), 0, S.text());
+    assert.deepEqual(loadProjectConfig(project).approvers, config.approvers);
+  } finally { await run(['stop', '--project', project], harness().o); rm(root); }
+});
+
+test('start after a switch from a local to a repo config fast-forwards the existing forja-main', async () => {
+  const { root, project } = mkRepo(), config = readJson(`${project}/.forja/config.json`);
+  dropConfig(project);
+  put(`${project}/.git/forja/config.json`, { ...config, configSource: 'local' });
+  const H = harness();
+  H.o.launch = serverOrIdle;
+  try {
+    assert.equal(await run(['start', '--project', project], H.o), 0, H.text());
+    await run(['stop', '--project', project], harness().o);
+    rmSync(`${project}/.git/forja/config.json`);
+    mergeConfigToOrigin(project, config);
+    const S = harness();
+    S.o.launch = serverOrIdle;
+    assert.equal(await run(['start', '--project', project], S.o), 0, S.text());
+    assert.equal(loadProjectConfig(project).configSource, 'repo');
+  } finally { await run(['stop', '--project', project], harness().o); rm(root); }
+});
+
+test('start says so when forja-main cannot fast-forward to the default branch', async () => {
+  const { root, project } = mkRepo(), config = readJson(`${project}/.forja/config.json`);
+  dropConfig(project);
+  put(`${project}/.forja/config.json`, config);
+  try {
+    assert.equal(await run(['start', '--project', project], harness().o), 1);
+    const main = `${root}/proj-forja-wt/forja-main`;
+    put(`${main}/other.txt`, 'x');
+    g(main, 'add', 'other.txt');
+    g(main, 'commit', '-qm', 'Diverge');
+    mergeConfigToOrigin(project, config);
+    const H = harness();
+    assert.equal(await run(['start', '--project', project], H.o), 1);
+    assert.match(H.text(), /could not fast-forward/i);
+  } finally { rm(root); }
+});

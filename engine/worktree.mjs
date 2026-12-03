@@ -78,13 +78,26 @@ export function ensureMain(cfg, { install = true, force = false } = {}) {
   if (install) syncDeps(cfg);
 }
 
-// The first /forja:start of a repo config: forja-main does not exist yet, so there is no config to read. It is created from the
-// remote's default branch alone, and nothing is installed or run: the config is loaded from it afterwards.
-export function createMain(project) {
+// The remote's default branch, read from origin alone.
+function originHead(project) {
   const ref = git(project, 'ls-remote', '--symref', 'origin', 'HEAD').match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1];
   if (!ref || !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(ref) || ref.includes('..')) throw new Error('could not read the default branch of origin');
   git(project, 'fetch', '-q', 'origin', ref);
-  git(project, 'worktree', 'add', '-q', '--detach', mainDirOf(project), `origin/${ref}`);
+  return ref;
+}
+
+// The first /forja:start of a repo config: forja-main does not exist yet, so there is no config to read. It is created from the
+// remote's default branch alone, and nothing is installed or run: the config is loaded from it afterwards.
+export function createMain(project) {
+  git(project, 'worktree', 'add', '-q', '--detach', mainDirOf(project), `origin/${originHead(project)}`);
+}
+
+// A forja-main that exists but does not hold the repo config yet (made before the config was merged, or in local mode): it only
+// fast-forwards to the remote's default branch, installs nothing and runs nothing, and the config is loaded from it afterwards.
+export function refreshMain(project) {
+  const main = mainDirOf(project), ref = originHead(project);
+  cleanMain(main);
+  try { git(main, 'merge', '-q', '--ff-only', `origin/${ref}`); } catch (e) { throw new Error(t('en', 'cli.mainNoFastForward', { dir: main, ref, why: String(e.stderr || e.message).split('\n')[0].slice(0, 200) })); }
 }
 
 const link = (cfg, wt) => {
