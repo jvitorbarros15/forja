@@ -778,6 +778,6 @@ test('start says so when forja-main cannot fast-forward to the default branch', 
     mergeConfigToOrigin(project, config);
     const H = harness();
     assert.equal(await run(['start', '--project', project], H.o), 1);
-    assert.match(H.text(), /could not fast-forward/i);
+    assert.match(H.text(), /could not be updated from origin: .*fast-forward/i);
   } finally { rm(root); }
 });

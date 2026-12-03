@@ -241,10 +241,19 @@ function stopNames(cfg, names, L, log) {
 // The first start of a repo config creates forja-main from the remote's default branch, installs nothing and reads the config from
 // there; a forja-main made before the config was merged is fast-forwarded the same way. Nothing configured runs before the whole
 // config has loaded and validated.
+function refresh(project, notMerged) {
+  try { refreshMain(project); } catch (e) {
+    throw new ConfigError([...notMerged.errors, t('en', 'config.mainRefreshFailed', { dir: mainDirOf(project), why: first(e.stderr || e) })]);
+  }
+  return loadProjectConfig(project);
+}
+
 function startConfig(project) {
   try { return loadProjectConfig(project); } catch (e) {
-    if (e.noMain) createMain(project); else if (e.unmerged) refreshMain(project); else throw e;
+    if (e.unmerged) return refresh(project, e);
+    if (!e.noMain) throw e;
   }
+  createMain(project);
   return loadProjectConfig(project);
 }
 
@@ -333,7 +342,7 @@ async function doctor(project, o, L, out) {
   else try {
     let early = false;
     try { cfg = loadProjectConfig(project); } catch (e) {
-      if (e.unmerged) { refreshMain(project); cfg = loadProjectConfig(project); }
+      if (e.unmerged) cfg = refresh(project, e);
       else {
         // Before the first /forja:start of a repo config there is no forja-main: the checkout's file is checked here, never run.
         if (!e.noMain || !existsSync(`${project}/.forja/config.json`)) throw e;

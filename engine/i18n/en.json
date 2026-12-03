@@ -210,7 +210,7 @@
   "cli.notSetUp": "Forja is not set up in this repo yet. Run /forja:setup.",
   "cli.migrated": "Moved {from} to {to}",
   "cli.migratedStopped": "Stopped the Forja processes an older version left running. Run /forja:start to start them again.",
-  "cli.mainNoFastForward": "forja-main ({dir}) could not fast-forward to origin/{ref}: {why}. forja-main only follows the default branch: remove it with git worktree remove --force \"{dir}\" and run /forja:start again.",
+  "config.mainRefreshFailed": "forja-main ({dir}) could not be updated from origin: {why}. forja-main only follows the default branch: remove it with git worktree remove --force \"{dir}\" and run /forja:start again.",
   "cli.migrateFailed": "Could not move Forja's files out of the project folder: {why}",
   "cli.usage": "usage: cli.mjs detect|init|start|stop|status|doctor --project <dir>",
   "cli.answersBad": "Could not read the answers: {why}",

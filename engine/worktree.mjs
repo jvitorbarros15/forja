@@ -97,7 +97,7 @@ export function createMain(project) {
 export function refreshMain(project) {
   const main = mainDirOf(project), ref = originHead(project);
   cleanMain(main);
-  try { git(main, 'merge', '-q', '--ff-only', `origin/${ref}`); } catch (e) { throw new Error(t('en', 'cli.mainNoFastForward', { dir: main, ref, why: String(e.stderr || e.message).split('\n')[0].slice(0, 200) })); }
+  git(main, 'merge', '-q', '--ff-only', `origin/${ref}`);
 }
 
 const link = (cfg, wt) => {
