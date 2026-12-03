@@ -324,15 +324,27 @@ export function migrateLocal(projectDir) {
   return moved;
 }
 
-// Before 0.1.11 the state folder was <project>/.forja/state; a checkout of a branch that tracks files there replaced them.
-export function migrateState(projectDir) {
-  const old = `${fwd(path.resolve(projectDir))}/.forja/state`, dir = stateDirOf(projectDir);
-  if (!fs.existsSync(old) || fs.existsSync(dir)) return null;
+// 0.1.11 and 0.1.12 kept the state at <parent>/<project>-forja-wt/forja-state whatever worktreeRoot said.
+export const derivedStateDirOf = (projectDir) => `${worktreeRootOf(fwd(path.resolve(projectDir)))}/forja-state`;
+
+function moveState(old, dir) {
   for (let i = 0; ; i++) {
     // Windows refuses the rename for a moment after the processes that held files there were stopped.
     try { moveSync(old, dir); break; } catch (e) { if (i > 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
   }
   return [old, dir];
+}
+
+// Before 0.1.11 the state folder was <project>/.forja/state; a checkout of a branch that tracks files there replaced them.
+export function migrateState(projectDir) {
+  const old = `${fwd(path.resolve(projectDir))}/.forja/state`, dir = stateDirOf(projectDir);
+  return !fs.existsSync(old) || fs.existsSync(dir) ? null : moveState(old, dir);
+}
+
+// A local config with a worktreeRoot has its state there now; what 0.1.11 and 0.1.12 left in the derived folder moves once.
+export function migrateDerivedState(projectDir) {
+  const old = derivedStateDirOf(projectDir), dir = stateDirOf(projectDir);
+  return samePath(old, dir) || !fs.existsSync(old) || fs.existsSync(dir) ? null : moveState(old, dir);
 }
 
 // SHA-256 over where the config comes from (its source and file) and every file the engine reads for it: the config and the

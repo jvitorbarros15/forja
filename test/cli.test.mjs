@@ -282,6 +282,26 @@ test('a local config with a worktreeRoot keeps its state there: status reads it,
   assert.ok(D.text().includes(`[ok] state folder ${canon(moved)}/forja-state is writable`), D.text());
 });
 
+test('the state 0.1.11 and 0.1.12 kept beside the worktrees moves to the worktreeRoot of a local config, stopping the processes recorded in it', async () => {
+  const { root, project } = mkProject(null), derived = `${root}/proj-forja-wt/forja-state`, moved = `${root}/elsewhere/forja-state`;
+  put(`${project}/.git/forja/config.json`, { ...CONFIG, configSource: 'local', worktreeRoot: '../elsewhere' });
+  put(`${derived}/board.json`, { jobs: [{ issue: '3', stage: 'needs-you', title: 'Held' }] });
+  const c = spawnDetached(process.execPath, idle);
+  try {
+    put(`${derived}/pids.json`, { runner: { pid: c.pid, startedAt: new Date().toISOString() } });
+    const H = harness();
+    assert.equal(await run(['status', '--project', project], H.o), 0, H.text());
+    assert.match(H.text(), /Needs you: #3/);
+    assert.match(H.text(), /Stopped the Forja processes an older version left running/);
+    assert.equal(existsSync(derived), false);
+    assert.equal(existsSync(`${moved}/board.json`), true);
+    assert.equal(await gone(c), true);
+    const again = harness();
+    assert.equal(await run(['status', '--project', project], again.o), 0);
+    assert.equal(existsSync(`${moved}/board.json`), true);
+  } finally { try { process.kill(c.pid); } catch {} }
+});
+
 test('detect works on a bare folder', async () => {
   const { project } = mkProject(null), H = harness({ ghOut: () => { throw new Error('no gh'); } });
   H.o.env = { PATH: '' };

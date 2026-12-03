@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync,
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateLocal, migrateState, projectTop, stateDirOf } from './config.mjs';
+import { ConfigError, DEFAULTS, isSetUp, loadConfig, loadProjectConfig, localDirOf, localIgnored, mainDirOf, migrateDerivedState, migrateLocal, migrateState, projectTop, samePath, stateDirOf, derivedStateDirOf } from './config.mjs';
 import { t } from './i18n.mjs';
 import { machineInfo, parseOllamaList, recommend, runCmd } from './machine.mjs';
 import { IS_WIN, alive, killOne, killTree, safePathDirs } from './platform.mjs';
@@ -410,14 +410,16 @@ async function doctor(project, o, L, out) {
   return failed ? 1 : 0;
 }
 
-// Up to 0.1.10 the local config, its overrides and the state lived in <project>/.forja, where a checkout could replace them.
-// They move once; processes an older version left running from the old state folder are stopped first.
+// Up to 0.1.10 the local config, its overrides and the state lived in <project>/.forja, where a checkout could replace them; 0.1.11 and
+// 0.1.12 kept the state beside the worktrees even when a local config set worktreeRoot. They move once; processes an older version
+// left running from the old state folder are stopped first.
 function migrate(project) {
-  const notes = migrateLocal(project).map(([from, to]) => ['cli.migrated', { from, to }]), old = `${project}/.forja/state`;
-  if (existsSync(old) && !existsSync(stateDirOf(project))) {
+  const notes = migrateLocal(project).map(([from, to]) => ['cli.migrated', { from, to }]);
+  for (const [old, move] of [[`${project}/.forja/state`, migrateState], [derivedStateDirOf(project), migrateDerivedState]]) {
+    if (!existsSync(old) || existsSync(stateDirOf(project)) || samePath(old, stateDirOf(project))) continue;
     let stopped = 0;
     stopNames({ paths: { state: old } }, ['server', 'runner'], k => k, s => { if (s === 'cli.stopped') stopped++; });
-    const [from, to] = migrateState(project);
+    const [from, to] = move(project);
     notes.push(['cli.migrated', { from, to }]);
     if (stopped) notes.push(['cli.migratedStopped', {}]);
   }
@@ -458,7 +460,7 @@ export async function run(argv, o = {}) {
     // state still is, every other command waits, and the move is tried again on the next command.
     out.err(L('cli.migrateFailed', { why }));
     if (cmd !== 'stop' && cmd !== 'status') return 1;
-    const at = { paths: { state: existsSync(stateDirOf(project)) || !existsSync(`${project}/.forja/state`) ? stateDirOf(project) : `${project}/.forja/state` } };
+    const at = { paths: { state: [stateDirOf(project), `${project}/.forja/state`, derivedStateDirOf(project)].find(existsSync) ?? stateDirOf(project) } };
     if (cmd === 'status') return status(at, L, out);
     stopNames(at, ['server', 'runner'], L, out.log);
     return 0;
