@@ -133,7 +133,7 @@ Reviews run in two passes. `code` and `ui` run first. `ponytail` and `security` 
   </tr>
 </table>
 
-The local dashboard shows each job, the stage it is in, its reviews and the buttons to approve, redo, pause or deploy. **Stop and remove** (with an inline confirm) stops a job that is still open, for example one stuck in Needs you: it kills what the job is running, closes its PR and branch, removes the `forja` label and every `forja:*` label, and drops the worktree. The issue stays open and the job shows as Removed under Done (Show all). Adding the `forja` label again starts a new job from scratch. If you close the issue yourself (for example by merging your own PR with "Closes #N"), Forja notices on its next cycle, stops the job the same way and shows it as Closed. It works on a desktop and on a phone.
+The local dashboard shows each job, the stage it is in, its reviews and the buttons to approve, redo, pause or deploy. **Stop and remove** (with an inline confirm) stops a job that is still open, for example one stuck in Needs you: it kills what the job is running, closes its PR and branch, removes the `forja` label and every `forja:*` label, and drops the worktree. The issue stays open and the job shows as Removed under Done (Show all). Adding the `forja` label again starts a new job from scratch. If you close the issue yourself (for example by merging your own PR with "Closes #N"), Forja notices on its next cycle, stops the job the same way and shows it as Closed. Each job in Needs you is one row with what happened and one main button; open it for the details, and for **Stop and remove**. It works on a desktop and on a phone.
 
 ## Safety model
 

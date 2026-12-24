@@ -326,6 +326,7 @@
   "ui.filter.none": "No job matches the search or the filters.",
   "ui.sec.need": "Needs you",
   "ui.sec.needNone": "Nothing needs you. Forja keeps going on its own.",
+  "ui.need.decide": "Decide",
   "ui.sec.run": "In progress",
   "ui.sec.runNone": "Nothing in progress.",
   "ui.sec.done": "Done",

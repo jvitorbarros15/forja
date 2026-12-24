@@ -128,14 +128,12 @@ kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2
 .sec>header::after{content:"";flex:1;height:1px;background:var(--line)}
 .sec.need>header h2{color:var(--warn)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:12px;align-items:start}
-.grid.two{grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))}
 .empty{border:1px dashed var(--line-strong);border-radius:12px;padding:16px 14px;color:var(--muted);text-align:center;font-size:13px}
 .empty.calm{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--ok);background:var(--ok-soft);border:1px solid transparent}
 
 /* 6. Job card */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-width:0;transition:border-color .15s,box-shadow .15s}
 .card:hover{border-color:var(--line-strong);box-shadow:var(--shadow)}
-.card.stopped{border-color:var(--warn-line)}
 .card.running{border-color:color-mix(in srgb,var(--forge) 45%,var(--line))}
 .cbody{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:9px;padding:13px 14px;cursor:pointer;min-width:0}
 .cbody:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:12px}
@@ -153,7 +151,6 @@ kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2
 .segs i.done{background:var(--track)}
 .segs i.now{background:var(--forge-grad)}
 .segs.live i.now{animation:ember 2.2s ease-in-out infinite}
-.segs.stop i.now{background:var(--warn)}
 .trow{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
 .trow b{color:var(--ink);font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
@@ -162,10 +159,11 @@ kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2
 .chip.CHANGES,.chip.fail{background:var(--bad-soft);color:var(--bad);border-color:transparent}
 .chip.OVR,.chip.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
 .chip.queue{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.chip[data-tone]{color:var(--tone);border-color:var(--tone);font-weight:600}
 .state{font-size:13px;color:var(--muted);overflow-wrap:anywhere;display:flex;gap:8px;align-items:baseline}
 .state::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;transform:translateY(-1px)}
 .state.run{color:var(--ink)}.state.run::before{background:var(--forge);animation:pulse 1.6s ease-in-out infinite}
-.state.need{color:var(--warn);font-weight:550}.state.done{color:var(--ok)}.state.pause{color:var(--pause);font-weight:550}
+.state.done{color:var(--ok)}.state.pause{color:var(--pause);font-weight:550}
 .state.quota{color:var(--warn);font-weight:550}.state.quota::before{border-radius:2px;transform:translateY(-1px) rotate(45deg)}
 .foot{display:flex;justify-content:space-between;gap:8px;font:11px var(--mono);color:var(--muted);flex-wrap:wrap}
 .queued{font:500 11px var(--mono);padding:3px 8px;border-radius:6px;color:var(--tone);align-self:flex-start;border:1px solid var(--tone)}
@@ -181,12 +179,20 @@ kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .grid>.card.rise{animation:rise .32s ease-out both}
 
-/* 7. Decision box: the stopped job's reason, the recommendation, the buttons, the evidence */
-.dbox{border-top:1px solid var(--warn-line);background:var(--warn-soft);border-radius:0 0 11px 11px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
-.drawer .dbox{border:1px solid var(--warn-line);border-radius:12px}
+/* 7. Needs you: one decision row per stopped job; the drawer's decision box holds the rest */
+.nlist{display:flex;flex-direction:column;border:1px solid var(--warn-line);border-radius:12px;background:var(--surface)}
+.nrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-top:1px solid var(--line)}
+.nrow:first-child{border-top:0;border-radius:11px 11px 0 0}.nrow:last-child{border-radius:0 0 11px 11px}.nrow:only-child{border-radius:11px}
+.nrow:hover{background:var(--raised)}
+.nrow .cbody{gap:5px}
+.nrow .why{font-size:13px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nrow .chip.warn{white-space:normal}
+.nact{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:172px;padding-right:14px}
+.nact .queued{align-self:auto}
+.nrow .redo{grid-column:1/-1;padding:0 14px 14px}
+.dbox{border:1px solid var(--warn-line);background:var(--warn-soft);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .dbox .why{font-weight:550;color:var(--ink);overflow-wrap:anywhere}
 .dbox .todo{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-.card .dbox .todo{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .airec{padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid var(--tone);font-size:13px;overflow-wrap:anywhere}
 .airec b{font-weight:650}.airec .act{color:var(--tone);font-weight:700}
 .airec p+p{margin-top:3px}
@@ -212,7 +218,6 @@ kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2
 .confirm p{font-size:13px;color:var(--ink);overflow-wrap:anywhere}
 .cact{padding:0 14px 12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .cact .btn{min-height:34px;padding:0 12px;font-size:12.5px}
-.dbox>.btn{align-self:flex-start}
 label.lab{font-size:12px;font-weight:650;color:var(--muted)}
 textarea{width:100%;min-height:76px;border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;background:var(--surface);resize:vertical}
 textarea.miss,input.miss{border-color:var(--redo);box-shadow:0 0 0 3px var(--redo-soft)}
@@ -410,6 +415,7 @@ footer{margin-top:20px;font-size:12px;color:var(--muted)}
   .grow{display:none}
   .btn{min-height:44px}.btn.big{min-height:48px}
   .dbox .btns .btn{flex:1 1 140px}
+  .nrow{grid-template-columns:minmax(0,1fr)}.nact{padding:0 14px 12px}
   .deploy .btns,.deploy .btns .btn{width:100%}
   .aibtn{min-height:42px}
   .idchip{min-height:34px;padding:0 12px}.link{min-height:40px;padding:4px 2px}
@@ -425,7 +431,7 @@ footer{margin-top:20px;font-size:12px;color:var(--muted)}
   .toasts.side{right:16px;width:calc(100% - 32px)}
   .drow{grid-template-columns:auto minmax(0,1fr)}.drow .s{grid-column:2}
 }
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.flash{border-color:var(--flash)!important}.btn.sending::after{border-right-color:currentColor;opacity:.5}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.flash{border-color:var(--flash)!important}.nrow.flash{box-shadow:inset 0 0 0 1px var(--flash)}.btn.sending::after{border-right-color:currentColor;opacity:.5}}
 </style>
 </head>
 <body>
@@ -702,7 +708,7 @@ function keepFocus(root,fn){
   if(e){e.focus({preventScroll:true});if(sel&&e.setSelectionRange)e.setSelectionRange(sel[0],sel[1])}
 }
 function track(j,live){
-  const n=stepIdx(j),st=stopped(j),segs=h('div',{class:'segs'+(live?' live':'')+(st?' stop':''),'aria-hidden':'true'},STAGES.map((_,i)=>h('i',{class:i<n?'done':i===n&&n<6?'now':''})));
+  const n=stepIdx(j),segs=h('div',{class:'segs'+(live?' live':''),'aria-hidden':'true'},STAGES.map((_,i)=>h('i',{class:i<n?'done':i===n&&n<6?'now':''})));
   const label=n>=6?t(STEP.live):t(STEP[STAGES[n]]);
   return h('div',{class:'track'},segs,h('div',{class:'trow'},h('span',null,h('b',null,label),' · ',t('ui.step.of',{n:Math.min(n+1,6),total:6})),num(j.round)>0?h('span',null,t('ui.round',{n:num(j.round)})):null));
 }
@@ -721,45 +727,78 @@ function dropControl(j,inDrawer){
   if(!open)return h('button',{type:'button',class:'btn','data-tone':'bad','data-key':`drop:${id}${sfx}`,'aria-expanded':'false',onclick:()=>{dropOpen.add(id);sigBoard='';sigDrawer='';render();document.querySelector(`[data-key="act:drop:${CSS.escape(id)}${sfx}"]`)?.focus()}},t('ui.act.drop'));
   return h('div',{class:'confirm dropbox','data-tone':'bad',role:'group','aria-label':t('ui.act.drop')},h('p',null,t('ui.drop.confirm')),h('div',{class:'btns'},actBtn('drop',id,{primary:true,label:t('ui.drop.yes'),key:`act:drop:${id}${sfx}`}),h('button',{class:'btn',type:'button','data-key':`drop:cancel:${id}${sfx}`,onclick:close},t('ui.cancel'))));
 }
-function evidence(j){
+function evidence(j,lead=[]){
   const rv=Object.entries(j.reviews||{}),files=j.files||[],add=files.reduce((s,f)=>s+num(f.add),0),del=files.reduce((s,f)=>s+num(f.del),0);
-  const bits=[...rv.map(([k,r])=>reviewChip(j,k,r))];
+  const bits=[...lead,...rv.map(([k,r])=>reviewChip(j,k,r))];
   if(num(j.pr)&&j.ci)bits.push(h('span',{class:'chip '+(j.ci==='pass'?'pass':j.ci==='fail'?'fail':'')},`${t('ui.ci')} ${j.ci==='pass'?'✓':j.ci==='fail'?'✗':'…'}`));
   if(files.length)bits.push(h('span',{class:'mono'},t(files.length===1?'ui.files.one':'ui.files.other',{n:files.length}),` +${add} −${del}`));
   if(tokTotal(j))bits.push(h('span',{class:'mono'},`${compact(tokTotal(j))} ${t('ui.tokens')}`));
-  return bits.length?h('div',{class:'ev'},bits):null;
+  return bits.length?h('span',{class:'ev'},bits):null;
 }
-// The stopped job's decision box: the reason in plain words, the AI recommendation, the buttons, the evidence one line below.
-function decision(j,inDrawer){
-  const need=needFor(j),id=j.id,issue=num(j.issue),ai=j.ai,busy=running(j).some(w=>w.role!=='advisor')||(j.running||[]).some(r=>r!=='advisor');
+function choices(j){
+  const need=needFor(j),issue=num(j.issue),busy=running(j).some(w=>w.role!=='advisor')||(j.running||[]).some(r=>r!=='advisor');
   const canApprove=!!issue&&need.buttons.includes('approve'),canRedo=!!issue&&need.buttons.includes('redo')&&!busy;
-  const open=redoOpen.has(id),adv=running(j).some(w=>w.role==='advisor')||(j.running||[]).includes('advisor');
-  const note=h('textarea',{id:inDrawer?'note-d':'note-'+id,'data-key':'note:'+id+(inDrawer?':d':''),placeholder:t('ui.redo.ph'),'aria-label':t('ui.redo.label'),oninput:e=>{noteDrafts[id]=e.target.value;e.target.classList.remove('miss')}});
+  const adv=running(j).some(w=>w.role==='advisor')||(j.running||[]).includes('advisor');
+  // Green chips never mean ready: a head pushed after review and an approver in doubt look all green too.
+  const pick=j.ai?.rec==='approve'&&canApprove?'approve':canRedo&&(j.ai?.rec==='redo'||!canApprove)?'redo':'';
+  return {need,canApprove,canRedo,busy,adv,pick};
+}
+function openRedo(j,sfx){
+  const id=j.id;
+  if(!noteDrafts[id]&&j.ai?.rec==='redo'&&j.ai.note)noteDrafts[id]=j.ai.note;
+  redoOpen.add(id);sigBoard='';sigDrawer='';render();
+  document.querySelector(`[data-key="note:${CSS.escape(id)}${sfx}"]`)?.focus();
+}
+function closeRedo(id){redoOpen.delete(id);sigBoard='';sigDrawer='';render()}
+function redoForm(j,inDrawer){
+  const id=j.id,sfx=inDrawer?':d':'';
+  const note=h('textarea',{id:inDrawer?'note-d':'note-'+id,'data-key':'note:'+id+sfx,placeholder:t('ui.redo.ph'),'aria-label':t('ui.redo.label'),oninput:e=>{noteDrafts[id]=e.target.value;e.target.classList.remove('miss')}});
   note.value=noteDrafts[id]||'';
-  const aiBox=ai?h('div',{class:'airec','data-tone':ai.rec},h('p',null,h('b',null,t('ui.ai.recommends')+' '),h('span',{class:'act'},t(ai.rec==='approve'?'ui.act.approve':'ui.act.redo')),' · ',ai.why),ai.done?h('p',null,h('b',null,t('ui.ai.did')+' '),ai.done):null,ai.rec==='redo'&&ai.note?h('button',{class:'aibtn',type:'button','data-key':'ai:'+id,onclick:()=>{noteDrafts[id]=ai.note;redoOpen.add(id);sigBoard='';sigDrawer='';render();document.querySelector(`[data-key="note:${CSS.escape(id)}${inDrawer?':d':''}"]`)?.focus()}},t('ui.ai.useNote')):null):adv?h('p',{class:'hint'},t('ui.ai.working')):null;
+  return h('div',{class:'redo','data-tone':'redo'},h('label',{class:'lab',for:note.id},t('ui.redo.label')),note,h('div',{class:'btns'},actBtn('redo',id,{primary:true,label:t('ui.redo.send'),key:`act:redo:${id}${sfx}`}),h('button',{class:'btn',type:'button',onclick:()=>closeRedo(id)},t('ui.cancel'))));
+}
+const queuedOf=id=>openCmds(id).map(c=>{const a=ACT[c.action];return a?shim(h('div',{class:'queued','data-tone':a.tone},`${t(a.name)} · ${t(CST[c.status]||'ui.cmd.pending')}`)):null});
+function needRow(j){
+  const {need,adv,pick}=choices(j),id=j.id,ai=j.ai,open=redoOpen.has(id);
+  const lead=[
+    j.paused?h('span',{class:'chip warn'},t('ui.state.paused')):null,
+    ai?h('span',{class:'chip','data-tone':ai.rec},`${t('ui.ai.recommends')} ${t(ai.rec==='approve'?'ui.act.approve':'ui.act.redo')}`):adv?h('span',null,t('ui.ai.working')):null
+  ].filter(Boolean);
+  const body=h('button',{type:'button',class:'cbody','data-id':id,'data-key':'card:'+id,'aria-label':`${ref(j)}: ${j.title||''}. ${statusOf(j).text}`,onclick:()=>openDrawer(id,true)},
+    h('span',{class:'meta'},h('span',{class:'l'},h('b',null,ref(j)),tierChip(j)),h('span',null,t('ui.updated'),' ',tk(j.updatedAt,'ago'))),
+    h('span',{class:'title'},j.title||''),
+    h('span',{class:'why',title:need.why},need.why),
+    evidence(j,lead));
+  const main=openCmds(id).length?queuedOf(id)
+    :pick==='approve'?actBtn('approve',id,{primary:true})
+    :pick==='redo'?h('button',{type:'button',class:'btn primary','data-tone':'redo','data-key':'redo:'+id,'aria-expanded':String(open),onclick:()=>{if(redoOpen.has(id))closeRedo(id);else openRedo(j,'')}},t('ui.act.redoNote'))
+    :h('button',{type:'button',class:'btn','data-key':'decide:'+id,onclick:()=>openDrawer(id,true)},t('ui.need.decide'));
+  return flashOf(h('article',{class:'nrow'},body,h('div',{class:'nact'},main),open?redoForm(j,false):null),id);
+}
+// The drawer's decision box: the reason in plain words, the AI recommendation, the buttons, the evidence one line below.
+function decision(j){
+  const {need,canApprove,canRedo,busy,adv,pick}=choices(j),id=j.id,ai=j.ai,open=redoOpen.has(id);
+  const aiBox=ai?h('div',{class:'airec','data-tone':ai.rec},h('p',null,h('b',null,t('ui.ai.recommends')+' '),h('span',{class:'act'},t(ai.rec==='approve'?'ui.act.approve':'ui.act.redo')),' · ',ai.why),ai.done?h('p',null,h('b',null,t('ui.ai.did')+' '),ai.done):null,ai.rec==='redo'&&ai.note?h('button',{class:'aibtn',type:'button','data-key':'ai:'+id,onclick:()=>{noteDrafts[id]=ai.note;openRedo(j,':d')}},t('ui.ai.useNote')):null):adv?h('p',{class:'hint'},t('ui.ai.working')):null;
   const btns=h('div',{class:'btns'},
-    actBtn('approve',id,{primary:canApprove,big:!inDrawer,disabled:!canApprove,key:`act:approve:${id}${inDrawer?':d':''}`,title:canApprove?null:(need.blocked||null)}),
-    h('button',{type:'button',class:'btn'+(open?' primary':''),'data-tone':'redo','data-key':`redo:${id}${inDrawer?':d':''}`,disabled:!canRedo,'aria-expanded':String(open),onclick:()=>{if(redoOpen.has(id))redoOpen.delete(id);else redoOpen.add(id);sigBoard='';sigDrawer='';render()}},t('ui.act.redoNote')));
-  const redo=open?h('div',{class:'redo','data-tone':'redo'},h('label',{class:'lab',for:note.id},t('ui.redo.label')),note,h('div',{class:'btns'},actBtn('redo',id,{primary:true,label:t('ui.redo.send'),key:`act:redo:${id}${inDrawer?':d':''}`}),h('button',{class:'btn',type:'button',onclick:()=>{redoOpen.delete(id);sigBoard='';sigDrawer='';render()}},t('ui.cancel')))):null;
-  const queued=openCmds(id).map(c=>{const a=ACT[c.action];return a?shim(h('div',{class:'queued','data-tone':a.tone},`${t(a.name)} · ${t(CST[c.status]||'ui.cmd.pending')}`)):null});
-  return h('div',{class:'dbox'},h('p',{class:'why'},need.why),need.action?h('p',{class:'todo'},need.action):null,aiBox,btns,redo,queued,!canApprove&&need.blocked?h('p',{class:'hint'},t('ui.approve.off',{why:need.blocked})):null,!canRedo&&busy?h('p',{class:'hint'},t('ui.redo.busy')):null,evidence(j),inDrawer?null:dropControl(j,false));
+    actBtn('approve',id,{primary:pick==='approve',disabled:!canApprove,key:`act:approve:${id}:d`,title:canApprove?null:(need.blocked||null)}),
+    h('button',{type:'button',class:'btn'+(pick==='redo'||open?' primary':''),'data-tone':'redo','data-key':`redo:${id}:d`,disabled:!canRedo,'aria-expanded':String(open),onclick:()=>{if(redoOpen.has(id))closeRedo(id);else openRedo(j,':d')}},t('ui.act.redoNote')));
+  return h('div',{class:'dbox'},h('p',{class:'why'},need.why),need.action?h('p',{class:'todo'},need.action):null,aiBox,btns,open?redoForm(j,true):null,queuedOf(id),!canApprove&&need.blocked?h('p',{class:'hint'},t('ui.approve.off',{why:need.blocked})):null,!canRedo&&busy?h('p',{class:'hint'},t('ui.redo.busy')):null,evidence(j));
 }
 const seenCards=new Set();
 function card(j){
   const fresh=!seenCards.has(String(j.id));seenCards.add(String(j.id));
-  const st=statusOf(j),need=needFor(j),live=st.kind==='run',stopCard=!!need;
+  const st=statusOf(j),live=st.kind==='run';
   const chips=Object.entries(j.reviews||{}).map(([k,r])=>reviewChip(j,k,r));
-  if(num(j.pr)&&['pr','needs-you','failed'].includes(j.stage)&&j.ci)chips.push(h('span',{class:'chip '+(j.ci==='pass'?'pass':j.ci==='fail'?'fail':'')},`${t('ui.ci')} ${j.ci==='pass'?'✓':j.ci==='fail'?'✗':'…'}`));
+  if(num(j.pr)&&j.stage==='pr'&&j.ci)chips.push(h('span',{class:'chip '+(j.ci==='pass'?'pass':j.ci==='fail'?'fail':'')},`${t('ui.ci')} ${j.ci==='pass'?'✓':j.ci==='fail'?'✗':'…'}`));
   const body=h('button',{type:'button',class:'cbody','data-id':j.id,'data-key':'card:'+j.id,'aria-label':`${ref(j)}: ${j.title||''}. ${st.text}`,onclick:()=>openDrawer(j.id,true)},
     h('div',{class:'meta'},h('span',{class:'l'},h('b',null,ref(j)),tierChip(j)),h('span',null,t('ui.updated'),' ',tk(j.updatedAt,'ago'))),
     h('div',{class:'title'},j.title||''),
     track(j,live),
-    !stopCard&&chips.length?h('div',{class:'chips'},chips):null,
-    !stopCard?[openCmds(j.id).map(c=>{const a=ACT[c.action];return a?shim(h('div',{class:'queued','data-tone':a.tone},`${t(a.name)} · ${t(CST[c.status]||'ui.cmd.pending')}`)):null}),
-      h('div',{class:'state '+st.kind},h('span',null,st.text,st.since?[' · ',tk(st.since)]:null)),
-      h('div',{class:'foot'},h('span',null,j.branch||''),tokTotal(j)?h('span',null,`${compact(tokTotal(j))} ${t('ui.tokens')}`):null)]:null);
-  const drop=stopCard?null:dropControl(j,false);
-  return flashOf(h('article',{class:'card'+(fresh?' rise':'')+(stopCard?' stopped':live?' running':'')},body,stopCard?decision(j,false):null,drop?h('div',{class:'cact'},drop):null),j.id);
+    chips.length?h('div',{class:'chips'},chips):null,
+    queuedOf(j.id),
+    h('div',{class:'state '+st.kind},h('span',null,st.text,st.since?[' · ',tk(st.since)]:null)),
+    h('div',{class:'foot'},h('span',null,j.branch||''),tokTotal(j)?h('span',null,`${compact(tokTotal(j))} ${t('ui.tokens')}`):null));
+  const drop=dropControl(j,false);
+  return flashOf(h('article',{class:'card'+(fresh?' rise':'')+(live?' running':'')},body,drop?h('div',{class:'cact'},drop):null),j.id);
 }
 
 /* ---------- 15. Render: board ---------- */
@@ -818,7 +857,7 @@ function renderBoard(){
     if(!list.length){body.replaceChildren(h('div',{class:'empty'},t('ui.filter.none'),' ',h('button',{class:'link',type:'button',onclick:clearFilters},t('ui.filter.clear'))));return}
     const ds=renderDeploy();
     body.replaceChildren(
-      section('need',t('ui.sec.need'),needs.length,needs.length?h('div',{class:'grid two'},needs.map(card)):h('div',{class:'empty calm'},ico('check'),t('ui.sec.needNone'))),
+      section('need',t('ui.sec.need'),needs.length,needs.length?h('div',{class:'nlist'},needs.map(needRow)):h('div',{class:'empty calm'},ico('check'),t('ui.sec.needNone'))),
       ds||'',
       section('run',t('ui.sec.run'),active.length,active.length?h('div',{class:'grid'},active.map(card)):h('div',{class:'empty'},t('ui.sec.runNone'))),
       section('done',t('ui.sec.done'),done.length,done.length?h('div',{class:'dlist'},done.map(doneRow)):h('div',{class:'empty'},t('ui.sec.doneNone')),!showAll&&!stageF?h('div',{class:'more'},h('button',{class:'link',type:'button',onclick:()=>setAll(true)},t('ui.sec.doneAll'))):null));
@@ -866,7 +905,7 @@ function openDrawer(id,focus){
     const ds=deployState(),depBusy=!!ds?.busy,busy=running(j).some(w=>w.role!=='advisor');
     const canDeploy=j.stage==='merged'&&CFG.deploy!==false;
     const body=[
-      need?decision(j,true):h('p',{class:'dstate state '+st.kind},st.text,st.since?[' · ',tk(st.since)]:null),
+      need?decision(j):h('p',{class:'dstate state '+st.kind},st.text,st.since?[' · ',tk(st.since)]:null),
       jobStart(j)?h('p',{class:'dtime'},finished(j)?t('ui.drawer.opened',{time:hhmm(jobStart(j))})+' · '+t('ui.state.tookIn',{d:jobSpan(j)?fmtDone(jobSpan(j)):'—'}):[t('ui.drawer.inProgress'),' ',tk(jobStart(j)),' · '+t('ui.drawer.opened',{time:hhmm(jobStart(j))})]):null,
       h('div',{class:'links'},issue?h('a',{href:`${REPO}/issues/${issue}`,target:'_blank',rel:'noopener'},t('ui.link.issue',{n:issue})):null,pr?[h('a',{href:`${REPO}/pull/${pr}`,target:'_blank',rel:'noopener'},t('ui.link.pr',{n:pr})),h('a',{href:`${REPO}/pull/${pr}/files`,target:'_blank',rel:'noopener'},t('ui.link.diff'))]:null,j.branch&&!pr?h('a',{href:`${REPO}/compare/${CFG.defaultBranch}...${encodeURIComponent(j.branch)}`,target:'_blank',rel:'noopener'},t('ui.link.compare')):null),
       h('section',null,h('h3',null,t('ui.sec.stage')),h('ol',{class:'stepper'},STAGES.map((k,i)=>h('li',{class:i<n?'done':i===n&&n<6?(stopped(j)?'stop':'now'):'','aria-current':i===n&&n<6?'step':null},t(STEP[k]))))),
@@ -879,7 +918,7 @@ function openDrawer(id,focus){
           !need&&issue&&!finished(j)?h('button',{type:'button',class:'btn','data-tone':'redo','data-key':`redo:${id}:d`,disabled:busy,onclick:()=>{redoOpen.add(id);sigDrawer='';render();$('note-d')?.focus()}},t('ui.act.redoNote')):null,
           dropOpen.has(id)?null:dropControl(j,true)),
         dropOpen.has(id)?dropControl(j,true):null,
-        !need&&redoOpen.has(id)?h('div',{class:'redo','data-tone':'redo'},h('label',{class:'lab',for:'note-d'},t('ui.redo.label')),(()=>{const x=h('textarea',{id:'note-d','data-key':`note:${id}:d`,placeholder:t('ui.redo.ph'),oninput:e=>{noteDrafts[id]=e.target.value;e.target.classList.remove('miss')}});x.value=noteDrafts[id]||'';return x})(),h('div',{class:'btns'},actBtn('redo',id,{primary:true,label:t('ui.redo.send'),key:`act:redo:${id}:d`}))):null,
+        !need&&redoOpen.has(id)?redoForm(j,true):null,
         h('p',{class:'hint',id:'actHint'},t('ui.controls.hint')),
         mine.slice(0,5).map(cmdRow)),
       j.triage?h('section',null,h('h3',null,t('ui.sec.triage')),h('p',{class:'summary'},/^\S$/.test(j.triage.tier)&&j.triage.tier!=='?'?[h('span',{class:'tier','data-r':'mid'},j.triage.tier),' '+(j.triage.reason||''),j.triage.bucket==='supervisor'?' '+t('ui.triage.supervisor'):'']:t('ui.triage.none'),h('span',{class:'hint'},' '+t('ui.triage.raiseOnly')+(j.triage.model?` · ${j.triage.model} · ${fmt(j.triage.ms)} ms`:'')))):null,

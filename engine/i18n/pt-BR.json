@@ -326,6 +326,7 @@
   "ui.filter.none": "Nenhum trabalho combina com a busca ou os filtros.",
   "ui.sec.need": "Precisa de você",
   "ui.sec.needNone": "Nada precisa de você. A Forja segue sozinha.",
+  "ui.need.decide": "Decidir",
   "ui.sec.run": "Em andamento",
   "ui.sec.runNone": "Nada em andamento.",
   "ui.sec.done": "Concluído",

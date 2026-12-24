@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Each job in Needs you is now a compact row: what happened and one main button (Approve or Redo with a note when the AI recommendation or the job's state points to one, else Decide). The details, and Stop and remove, are in the job's drawer, where Approve is no longer filled green unless the AI recommends it.
+
 ## 0.1.13 - 2026-12-03
 
 ### Security

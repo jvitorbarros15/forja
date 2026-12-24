@@ -141,7 +141,6 @@ test('Stop and remove: a button on every open card and in the drawer controls, w
   assert.match(script, /ended\(j\)\?null:h\('section',\{class:'actions'\}/);
   assert.match(script, /dropOpen\.has\(id\)\?null:dropControl\(j,true\)/);
   assert.match(script, /drop\?h\('div',\{class:'cact'\},drop\):null/);
-  assert.match(script, /inDrawer\?null:dropControl\(j,false\)/);
   assert.match(script, /ended\(j\)\)return -1/);
   assert.match(script, /\(ended\(j\)&&allDone\)/);
   assert.match(script, /t\('ui\.state\.removed'\)/);
@@ -203,4 +202,24 @@ test('the job drawer renders a review score as a table of text, never raw pipes 
   assert.equal(vm.runInNewContext(`${fn}; scoreBox({rows:'x',head:[]})`, { h }), null);
   assert.doesNotMatch(fn, /innerHTML|insertAdjacentHTML/);
   assert.match(script, /typeof r==='object'&&r\?scoreBox\(r\.scores\):null/);
+});
+
+test('a stopped job gets one main action, and only the AI or a blocked Approve picks it', () => {
+  const fn = script.match(/function choices\(j\)\{[\s\S]*?\n\}\n/)[0];
+  const pick = ({ ai, buttons = ['approve', 'redo'], ...job }) => vm.runInNewContext(`${fn}; choices(j)`, {
+    j: { issue: 5, ai, ...job }, num: Number, needFor: () => ({ buttons }), running: () => [],
+  }).pick;
+  assert.equal(pick({ ai: { rec: 'approve' } }), 'approve');
+  assert.equal(pick({ ai: { rec: 'approve' }, buttons: ['redo'] }), 'redo');
+  assert.equal(pick({ ai: { rec: 'redo' } }), 'redo');
+  assert.equal(pick({ reviews: { code: 'PASS' }, ci: 'pass' }), '');
+  assert.equal(pick({ ai: { rec: 'redo' }, running: ['builder'] }), '');
+  assert.equal(pick({ buttons: ['redo'], running: ['builder'] }), '');
+});
+
+test('Needs you renders rows, and the drawer fills Approve only when it is the pick', () => {
+  assert.match(script, /h\('div',\{class:'nlist'\},needs\.map\(needRow\)\)/);
+  const fn = script.match(/function decision\(j\)\{[\s\S]*?\n\}\n/)[0];
+  assert.match(fn, /actBtn\('approve',id,\{primary:pick==='approve',disabled:!canApprove/);
+  assert.doesNotMatch(fn, /primary:canApprove/);
 });
