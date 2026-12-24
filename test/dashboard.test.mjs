@@ -223,3 +223,71 @@ test('Needs you renders rows, and the drawer fills Approve only when it is the p
   assert.match(fn, /actBtn\('approve',id,\{primary:pick==='approve',disabled:!canApprove/);
   assert.doesNotMatch(fn, /primary:canApprove/);
 });
+
+const fnOf = name => script.match(new RegExp(`function ${name}\\([^)]*\\)\\{[\\s\\S]*?\\n\\}\\n`))[0];
+const node = (tag, props, ...kids) => ({ tag, props: props ?? {}, kids });
+
+test('a runner that is not running takes the banner over the quota notice, once it has answered', () => {
+  const els = { banner: { dataset: {}, hidden: true }, bannerText: { writes: 0, replaceChildren(...k) { this.kids = k; this.writes++; } } };
+  const ctx = vm.createContext({ els, $: id => els[id], CFG: {}, t: k => k, ago: () => '', hm: () => '', vName: v => v, num: Number, h: node });
+  vm.runInContext(`var run, bannerSeen=''; ${fnOf('runnerState')} ${fnOf('renderBanner')}`, ctx);
+  const show = run => { ctx.run = run; vm.runInContext('renderBanner()', ctx); return [els.banner.hidden, els.banner.dataset.tone, (els.bannerText.kids ?? []).map(k => k.kids?.[0] ?? k).join('')]; };
+  const quota = { codex: { limitedUntil: '2030-01-01T00:00:00Z' } }, now = () => new Date().toISOString();
+  assert.equal(show(undefined)[0], true);
+  assert.deepEqual(show(null), [false, 'bad', 'ui.runner.never · ui.banner.runnerOff']);
+  assert.deepEqual(show({ alive: false, at: now(), quota }), [false, 'bad', 'ui.runner.stopped · ui.banner.runnerOff']);
+  assert.equal(show({ alive: true, at: '2000-01-01T00:00:00Z', every: 15 })[2], 'ui.runner.stopped · ui.banner.runnerOff');
+  assert.deepEqual(show({ alive: true, at: now(), error: 'boom' }), [false, 'bad', 'ui.runner.error']);
+  const writes = els.bannerText.writes;
+  show(ctx.run);
+  assert.equal(els.bannerText.writes, writes, 'identical content is not written again');
+  assert.equal(show({ alive: true, at: now(), quota })[1], 'warn');
+  assert.equal(show({ alive: true, at: now() })[0], true);
+  assert.match(script, /if\(sig!==sigBoard\)\{sigBoard=sig;renderBoard\(\)\}\r?\n  renderBanner\(\);/);
+});
+
+test('the tab and the open job follow the address, and unknown hashes are ignored', () => {
+  const calls = [];
+  const ctx = vm.createContext({ calls, location: { hash: '' }, jobs: [{ id: '106' }], HASH: { queue: '#queue', issues: '#issues', cap: '#capacity' }, openId: null,
+    setView: v => calls.push(['view', v]), openDrawer: id => calls.push(['job', id]), closeDrawer: () => calls.push(['close']) });
+  const go = (hash, openId = null) => { calls.length = 0; ctx.location.hash = hash; ctx.openId = openId; vm.runInContext(`${fnOf('route')}; route()`, ctx); return JSON.parse(JSON.stringify(calls)); };
+  assert.deepEqual(go('#capacity'), [['view', 'cap']]);
+  assert.deepEqual(go('', '106'), [['view', 'board'], ['close']]);
+  assert.deepEqual(go('#job-106'), [['job', '106']]);
+  assert.deepEqual(go('#job-999'), []);
+  assert.deepEqual(go('#nope'), []);
+  assert.match(script, /history\.pushState\(null,'',urlOf\(HASH\[v\]\|\|''\)\)/);
+  assert.match(script, /history\.replaceState\(null,'',urlOf\('#job-'\+id\)\)/);
+  assert.match(script, /history\.replaceState\(null,'',urlOf\(HASH\[view\]\|\|''\)\)/);
+  assert.match(script, /addEventListener\('popstate',route\)/);
+});
+
+test('the search key never focuses a field in a hidden tab', () => {
+  const press = view => {
+    let focused;
+    const ctx = vm.createContext({ openId: null, $: id => ({ focus: () => { focused = id; }, select() {} }) });
+    vm.runInContext(`var view='${view}'; const setView=v=>{view=v}; ${fnOf('focusSearch')}; focusSearch()`, ctx);
+    return focused;
+  };
+  assert.deepEqual(['board', 'queue', 'issues', 'cap'].map(press), ['q', 'qAddN', 'iQ', 'q']);
+});
+
+test('a redo with no note marks the box beside the button pressed', async () => {
+  const marked = [];
+  const box = name => ({ classList: { add: () => marked.push(name) }, focus() {} });
+  const send = script.match(/async function send\(action,jobId,btn\)\{[\s\S]*?\n\}\n/)[0];
+  const ctx = { ACT: { redo: { name: 'n' } }, noteDrafts: {}, t: k => k, toast() {}, CSS: { escape: x => x }, document: { querySelector: () => box('first') } };
+  await vm.runInNewContext(`${send}; send('redo','5',btn)`, { ...ctx, btn: { closest: () => ({ querySelector: () => box('own') }) } });
+  await vm.runInNewContext(`${send}; send('redo','5',btn)`, { ...ctx, btn: { closest: () => null } });
+  assert.deepEqual(marked, ['own', 'first']);
+});
+
+test('a Needs you row links to the change: PR files, else the branch compare, else nothing', () => {
+  const link = job => vm.runInNewContext(`${fnOf('diffLink')}; diffLink(job,{class:'difflink'})`, { job, h: node, num: v => Number(v) || 0, t: k => k, REPO: 'R', CFG: { defaultBranch: 'main' } });
+  const pr = link({ pr: 63, branch: 'x' });
+  assert.deepEqual([pr.props.href, pr.props.target, pr.props.rel, pr.kids[0]], ['R/pull/63/files', '_blank', 'noopener', 'ui.link.diff']);
+  const branch = link({ branch: 'forja/a b' });
+  assert.deepEqual([branch.props.href, branch.kids[0]], ['R/compare/main...forja%2Fa%20b', 'ui.link.compare']);
+  assert.equal(link({}), null);
+  assert.match(script, /h\('div',\{class:'nact'\},main,diffLink\(j,/);
+});

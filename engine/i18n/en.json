@@ -615,6 +615,7 @@
   "ui.banner.limited": "{vendor} is at its usage limit.",
   "ui.banner.until": "Back at {time}.",
   "ui.banner.resume": "Jobs that need it wait and resume on their own.",
+  "ui.banner.runnerOff": "Requests wait until Forja runs again; run /forja:start in Claude Code.",
   "ui.runner.never": "Forja has never run",
   "ui.runner.stopped": "Forja stopped (last cycle {ago})",
   "ui.runner.error": "Forja error: {why}",

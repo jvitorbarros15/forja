@@ -615,6 +615,7 @@
   "ui.banner.limited": "{vendor} está no limite de uso.",
   "ui.banner.until": "Volta às {time}.",
   "ui.banner.resume": "Os trabalhos que precisam dele esperam e voltam sozinhos.",
+  "ui.banner.runnerOff": "Os pedidos esperam até a Forja voltar a rodar; rode /forja:start no Claude Code.",
   "ui.runner.never": "A Forja nunca rodou",
   "ui.runner.stopped": "Forja parada (último ciclo {ago})",
   "ui.runner.error": "Forja com erro: {why}",

@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+- A red banner when Forja is not running or its last cycle failed: requests made on the dashboard wait until it runs again.
+- "View diff" under the button of each Needs you row, so the change can be read before approving it.
+- The open tab and the open job are in the address (`#queue`, `#issues`, `#capacity`, `#job-12`), so a reload keeps them and Back works.
+
 ### Changed
 
 - Each job in Needs you is now a compact row: what happened and one main button (Approve or Redo with a note when the AI recommendation or the job's state points to one, else Decide). The details, and Stop and remove, are in the job's drawer, where Approve is no longer filled green unless the AI recommends it.
+- Header status sits in the header row on a desktop, the quota notice is neutral, cards in a row have the same height with Stop and remove as a quiet button in their footer, filters take two rows on a phone, and Capacity shows the runner and the last deploys side by side on wide screens.
+- A hidden browser tab stops polling until it is visible again.
+
+### Fixed
+
+- `/` no longer focuses a hidden search box on Queue (it goes to the add field) or Capacity (it goes to the board).
+- Sending a redo with no note points at the note box next to the button pressed.
+- Closing a job opened from another tab leaves the focus on that tab.
 
 ## 0.1.13 - 2026-12-03
 
